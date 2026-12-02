@@ -1,0 +1,49 @@
+-- Win Total League: schedule the record sync.
+-- Prerequisites: the sync-records function is deployed, and pg_cron and pg_net are enabled
+-- (the project's migrations already do this: create extension pg_cron with schema pg_catalog;
+-- create extension pg_net;).
+--
+-- Replace PASTE-YOUR-SYNC-SECRET below with the same value saved as SYNC_SECRET in
+-- Edge Functions > Secrets. Run the whole file once in the SQL Editor.
+
+-- Keep the secret in Supabase Vault (encrypted), not inside the job text.
+select vault.create_secret('PASTE-YOUR-SYNC-SECRET', 'sync_secret');
+
+-- Every hour at :05, refresh every team's record.
+select cron.schedule(
+  'sync-records-hourly',
+  '5 * * * *',
+  $$
+  select net.http_post(
+    url     := 'https://xchiirczbwdkyakwyqwo.supabase.co/functions/v1/sync-records',
+    headers := jsonb_build_object(
+      'Content-Type', 'application/json',
+      'x-sync-secret', (select decrypted_secret from vault.decrypted_secrets where name = 'sync_secret')
+    ),
+    body    := '{}'::jsonb,
+    timeout_milliseconds := 20000
+  );
+  $$
+);
+
+-- Monday 10:00 UTC (2 AM Pacific): refresh, then save the weekly rank snapshot
+-- that the up/down arrows compare against.
+select cron.schedule(
+  'weekly-snapshot',
+  '0 10 * * 1',
+  $$
+  select net.http_post(
+    url     := 'https://xchiirczbwdkyakwyqwo.supabase.co/functions/v1/sync-records?snapshot=1',
+    headers := jsonb_build_object(
+      'Content-Type', 'application/json',
+      'x-sync-secret', (select decrypted_secret from vault.decrypted_secrets where name = 'sync_secret')
+    ),
+    body    := '{}'::jsonb,
+    timeout_milliseconds := 20000
+  );
+  $$
+);
+
+-- Check it worked:   select jobname, schedule, active from cron.job;
+-- See recent runs:   select status, return_message, start_time from cron.job_run_details order by start_time desc limit 5;
+-- Remove a job:      select cron.unschedule('sync-records-hourly');
