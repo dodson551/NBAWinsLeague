@@ -1,0 +1,109 @@
+# 🏀 NBA Wins League
+
+A private web app for a fantasy league where every manager drafts five NBA teams and the standings are their combined regular-season wins. Records update on their own every hour, so the standings take care of themselves all season.
+
+**Current version:** 1.1
+
+## Features
+
+- **Standings:** managers ranked by total wins, with ties (`T-2`), weekly rank movement arrows, and each manager's five teams and records at a glance.
+- **Manager pages:** each team's record and its share of the manager's total.
+- **Scores:** yesterday's, today's and tomorrow's games with live scores, refreshing every 30 seconds. Each game shows which managers own each team.
+- **Team logos** throughout, with dark-mode versions.
+- **Accounts:** sign in with an emailed link (or a code, or a password). The commissioner links each friend's email to their manager.
+- **Avatars:** each manager uploads their own photo.
+- **Light, dark or system appearance,** saved to your account.
+- **Commissioner tools:** lock and unlock rosters, pick teams, add managers, manage invites, and start a new season.
+- **Installable:** add it to your iPhone or Android Home Screen and it opens full screen like an app.
+
+## How it works
+
+```
+ Phone (web app) ──► Supabase ◄── ESPN (unofficial public feeds)
+   web/               Postgres + Auth + Storage + Edge Functions
+```
+
+- **`web/`** is a static site with no build step: plain HTML, CSS and JavaScript. It's hosted on Cloudflare.
+- **Supabase** stores the league (teams, seasons, managers, rosters, records and weekly snapshots) and handles sign-in and avatar storage. Row-level security means anyone can read the league, but only the commissioner can change rosters, and the roster lock is enforced inside the database.
+- **`sync-records`** (Edge Function) pulls every team's record from ESPN. A scheduled job runs it every hour and saves a weekly rank snapshot each Monday at 2 AM Pacific; the arrows compare against that snapshot.
+- **`scores`** (Edge Function) is a small cached proxy for ESPN's scoreboard, so phones never call ESPN directly.
+
+## Repository layout
+
+```
+web/                          the web app (deploy this folder)
+  index.html, app.js, styles.css
+  config.js                   Supabase URL + public key, app title, version, repo link
+  manifest.webmanifest, icons/
+backend/supabase/
+  migrations/                 database schema, run in order
+  seed.sql                    the 30 teams and the first season's rosters
+  schedule.sql                hourly sync + Monday snapshot jobs
+  functions/sync-records/     ESPN records → team_records, weekly snapshots
+  functions/scores/           ESPN scoreboard proxy for the Scores tab
+ios/                          original SwiftUI app (personal use; needs a paid Apple account to share)
+```
+
+## Setting it up from scratch
+
+You need a free [Supabase](https://supabase.com) project and a free [Cloudflare](https://cloudflare.com) account.
+
+### 1. Database
+
+In the Supabase **SQL Editor**, run each file in `backend/supabase/migrations/` in name order, then `seed.sql`.
+
+### 2. Edge Functions
+
+With the [Supabase CLI](https://supabase.com/docs/guides/cli), from `backend/`:
+
+```bash
+supabase link --project-ref YOUR-PROJECT-REF
+supabase secrets set SYNC_SECRET=some-long-random-string
+supabase functions deploy sync-records --no-verify-jwt
+supabase functions deploy scores --no-verify-jwt
+```
+
+### 3. Schedule
+
+Put your `SYNC_SECRET` and project address into `backend/supabase/schedule.sql`, then run it in the SQL Editor. It stores the secret in Supabase Vault and creates the hourly and weekly jobs.
+
+### 4. Sign-in
+
+In Supabase, under **Authentication**:
+
+1. **URL Configuration:** set Site URL to your site's address and add it under Redirect URLs.
+2. **SMTP Settings:** add an email sender (a Gmail app password works). The built-in sender only reaches your own team.
+3. **Email Templates:** in both *Confirm sign up* and *Magic Link*, add `<p>Your sign-in code: <b>{{ .Token }}</b></p>` so people using the Home Screen app can type the code.
+
+Then make yourself commissioner. Sign in once on the site, and run:
+
+```sql
+insert into public.commissioners (user_id)
+select id from auth.users where email = 'you@example.com';
+```
+
+### 5. Web app
+
+Edit `web/config.js` with your Supabase URL and **anon** key (Project Settings › API). The anon key is meant to be public, because the database's security rules protect the data. Then deploy the `web/` folder to Cloudflare (Workers & Pages › upload, or connect this repo with `web` as the output folder).
+
+## Running the league
+
+- **Inviting friends:** open the Rosters tab › *Who can sign in* and add each friend's email next to their manager. They open the site, go to the Me tab, and sign in with that email.
+- **New season:** open the Rosters tab › *Start a new season* and enter a name and the ending year (`2027-28` → `2028`). Managers, accounts and avatars carry over. Rosters start empty and unlocked; fill them in, then tap **Lock rosters**.
+- **Releasing an update:** change `version` in `web/config.js`, then commit and deploy. The version shows at the bottom of the Me tab.
+
+## Changelog
+
+**1.1**
+- Scores tab with live games for yesterday, today and tomorrow, showing which managers own each team.
+- Team logos everywhere, with dark-mode versions.
+- Light, dark or system appearance, saved per account.
+- Version number and GitHub link on the Me tab.
+
+**1.0**
+- Web app with standings, manager pages, rosters, email sign-in, avatars and commissioner tools.
+
+## Notes
+
+- Records, scores and logos come from ESPN's public but **unofficial** feeds, which can change without notice. If a feed breaks, the app keeps the last saved records and the Scores tab shows an error.
+- This is a private hobby project. It isn't affiliated with or endorsed by the NBA or ESPN, and team names and logos are trademarks of their owners.

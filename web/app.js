@@ -36,6 +36,20 @@ const now = () => Math.floor(Date.now() / 1000);
 const lsGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
 const lsSet = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} };
 
+// ---------------------------------------------------------------- theme
+const THEMES = ["system", "light", "dark"];
+let theme = THEMES.includes(lsGet("league.theme")) ? lsGet("league.theme") : "system";
+const darkQuery = matchMedia("(prefers-color-scheme: dark)");
+const isDark = () => theme === "dark" || (theme === "system" && darkQuery.matches);
+function applyTheme(t) {
+  theme = THEMES.includes(t) ? t : "system";
+  if (theme === "system") document.documentElement.removeAttribute("data-theme");
+  else document.documentElement.setAttribute("data-theme", theme);
+  lsSet("league.theme", theme === "system" ? null : theme);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", isDark() ? "#070B1A" : "#F2F5FB");
+}
+darkQuery.addEventListener("change", () => { if (theme === "system") { applyTheme("system"); render(); } });
+
 // ---------------------------------------------------------------- session + requests
 let session = null;
 try { session = JSON.parse(lsGet("league.session") || "null"); } catch {}
@@ -146,6 +160,8 @@ async function loadUser() {
   try {
     const u = await req("/auth/v1/user");
     state.user = { id: u.id, email: u.email };
+    const saved = u.user_metadata?.theme;
+    if (THEMES.includes(saved) && saved !== theme) applyTheme(saved);
     try { await rest("rpc/claim_profile", { method: "POST", body: {} }); } catch (e) { toast(e.message, true); }
     const c = await rest("commissioners?select=user_id");
     state.isCommish = c.length > 0;
@@ -164,12 +180,24 @@ function Avatar(name, color, size) {
   if (ok) el.style.backgroundImage = `url("${url}")`;
   return el;
 }
+const LOGO_HOST = "https://a.espncdn.com/";
 function Badge(team, abbr, { w, hgt = 44, stripe = 5, fs = 14 } = {}) {
-  const b = h("div", { class: "badge", style: `height:${hgt}px;font-size:${fs}px;background:${team ? team.primary_color : "var(--raised)"};` +
-    (w ? `width:${w}px;flex:none;` : "width:100%;") + (team ? "" : "color:var(--muted);") },
+  const size = (w ? `width:${w}px;flex:none;` : "width:100%;") + `height:${hgt}px;`;
+  const text = h("div", { class: "badge", style: size + `font-size:${fs}px;background:${team ? team.primary_color : "var(--raised)"};` + (team ? "" : "color:var(--muted);") },
     h("span", {}, abbr || "—"),
     team ? h("i", { style: `height:${stripe}px;background:${team.secondary_color}` }) : null);
-  return b;
+  if (!team || !team.logo_url || !team.logo_url.startsWith(LOGO_HOST)) return text;
+  // ESPN publishes dark-background versions of each logo; use them in dark mode so
+  // black logos (Nets, Spurs) stay visible. Fall back to the regular logo, then the badge.
+  const dark = isDark();
+  const darkUrl = team.logo_url.replace("/500/", "/500-dark/");
+  const img = h("img", { src: dark ? darkUrl : team.logo_url, alt: "", loading: "lazy", decoding: "async", referrerpolicy: "no-referrer" });
+  const tile = h("div", { class: "badge logo", style: size, title: team.name }, img);
+  img.addEventListener("error", () => {
+    if (img.src === darkUrl && darkUrl !== team.logo_url) img.src = team.logo_url;
+    else tile.replaceWith(text);
+  });
+  return tile;
 }
 function Delta(d) {
   if (d == null) return h("span", { class: "delta" }, "NEW");
@@ -206,7 +234,7 @@ function StandingsView() {
       h("div", { class: "who" },
         h("div", { class: "name" }, r.manager.name),
         h("div", { class: "chips" }, r.manager.teams.map((a) =>
-          h("div", { class: "chip" }, Badge(a && state.teams[a], a || "", { hgt: 20, stripe: 3, fs: 10 }),
+          h("div", { class: "chip" }, Badge(a && state.teams[a], a || "", { hgt: 30, stripe: 3, fs: 10 }),
             h("div", { class: "rec num" }, recText(a)))))),
       h("div", { class: "wins num" }, r.total)));
   }
@@ -270,16 +298,23 @@ function RostersView() {
     const grid = h("div", { class: "grid2" });
     m.teams.forEach((abbr, i) => {
       const team = abbr && state.teams[abbr];
-      const label = team ? `${abbr} · ${team.name}` : "No team";
+      const label = team ? team.name : "No team";
       let control;
       if (edit) {
         control = h("select", { "aria-label": `${m.name} team ${i + 1}`, onchange: (e) => setTeam(m, i + 1, e.target.value || null, e.target) },
           h("option", { value: "" }, "Choose team"),
           teamList.map((t) => h("option", { value: t.abbr, selected: t.abbr === abbr }, `${t.abbr} · ${t.name}`)));
       } else control = h("div", { class: "field" }, label);
+      const mini = () => Badge(abbr && state.teams[abbr], abbr || "", { w: 40, hgt: 34, stripe: 3, fs: 11 });
+      let badgeEl = mini();
+      if (edit) control.addEventListener("change", (e) => {
+        const next = e.target.value; const t = next && state.teams[next];
+        const fresh = Badge(t || null, next || "", { w: 40, hgt: 34, stripe: 3, fs: 11 });
+        badgeEl.replaceWith(fresh); badgeEl = fresh;
+      });
       grid.append(h("div", { class: "slot" },
-        h("label", {}, h("span", { class: "dot", style: team ? `background:${team.primary_color};border-color:${team.secondary_color}` : "" }), `TEAM ${i + 1}`),
-        control));
+        h("label", {}, `TEAM ${i + 1}`),
+        h("div", { class: "slotctl" }, badgeEl, control)));
     });
     card.append(grid);
     pad.append(card);
@@ -328,13 +363,125 @@ function InvitesCard() {
   return card;
 }
 
+
+// ---- scores
+const scores = { data: null, loading: false, error: null, offset: 0, timer: null };
+async function loadScores() {
+  scores.loading = true;
+  try {
+    const res = await fetch(`${BASE}/functions/v1/scores`, { headers: { apikey: KEY, Authorization: "Bearer " + KEY } });
+    const body = await res.json();
+    if (!res.ok) throw new Error(body.error || "Couldn't load scores.");
+    scores.data = body; scores.error = null;
+  } catch (e) { scores.error = scores.data ? null : e.message; }
+  scores.loading = false;
+  if ((location.hash || "") === "#/scores") render();
+}
+function startScoresPolling() {
+  stopScoresPolling();
+  scores.timer = setInterval(() => {
+    if (document.visibilityState === "visible" && location.hash === "#/scores") loadScores();
+  }, 30000);
+}
+function stopScoresPolling() { clearInterval(scores.timer); scores.timer = null; }
+
+function ownersOf(abbr) {
+  if (!abbr) return [];
+  const counts = new Map();
+  for (const m of state.managers) for (const a of m.teams) if (a === abbr) counts.set(m, (counts.get(m) || 0) + 1);
+  return [...counts.entries()];
+}
+const dayLabel = (d, offset) => {
+  const dt = new Date(+d.date.slice(0, 4), +d.date.slice(4, 6) - 1, +d.date.slice(6, 8));
+  return [offset === 0 ? "Today" : offset < 0 ? "Yesterday" : "Tomorrow",
+          dt.toLocaleDateString([], { weekday: "short", month: "numeric", day: "numeric" })];
+};
+function GameSide(sd, game) {
+  const team = sd.abbr && state.teams[sd.abbr];
+  const owners = ownersOf(sd.abbr);
+  const final = game.state === "post", dim = final && !sd.winner;
+  return h("div", { class: "gside" + (dim ? " dim" : "") },
+    Badge(team, sd.abbr || sd.espnAbbr, { w: 52, hgt: 42, stripe: 4, fs: 12 }),
+    h("div", { class: "gname" },
+      h("div", { class: "gt" }, sd.name, sd.record ? h("span", { class: "grec" }, " " + sd.record) : null),
+      owners.length
+        ? h("div", { class: "owners" }, owners.map(([m, n]) =>
+            h("span", { class: "owner" }, Avatar(m.name, m.color, 16), m.name + (n > 1 ? " ×" + n : ""))))
+        : null),
+    h("div", { class: "gscore num" + (final && sd.winner ? " win" : "") }, sd.score == null ? "" : sd.score));
+}
+function GameCard(g) {
+  const live = g.state === "in";
+  const status = g.state === "pre"
+    ? new Date(g.start).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
+    : g.detail || (g.state === "post" ? "Final" : "Live");
+  const mine = [g.away, g.home].some((s) => ownersOf(s.abbr).length);
+  return h("div", { class: "game" + (live ? " live" : "") + (mine ? "" : " nomine"), "aria-label": `${g.away.name} at ${g.home.name}, ${status}` },
+    h("div", { class: "gstatus" }, live ? h("i", { class: "pulse" }) : null, h("span", {}, status)),
+    GameSide(g.away, g), GameSide(g.home, g));
+}
+function ScoresView() {
+  const root = h("div", {}, h("div", { class: "pagehead" }, h("h1", {}, "Scores")));
+  const pad = h("div", { class: "pad", style: "margin-top:10px" });
+  root.append(pad);
+  if (!scores.data) {
+    pad.append(scores.error
+      ? h("div", { class: "card" }, h("p", { class: "err" }, scores.error), h("button", { class: "btn", onclick: loadScores }, "Try again"))
+      : h("p", { class: "muted", style: "text-align:center;padding:40px 0" }, "Loading scores…"));
+    return root;
+  }
+  const days = scores.data.days;
+  const seg = h("div", { class: "seg", role: "tablist" }, days.map((d) => {
+    const [name, date] = dayLabel(d, d.offset);
+    return h("button", { role: "tab", "aria-selected": String(d.offset === scores.offset), class: d.offset === scores.offset ? "on" : "",
+      onclick: () => { scores.offset = d.offset; render(); } }, h("b", {}, name), h("small", {}, date));
+  }));
+  pad.append(seg);
+  const day = days.find((d) => d.offset === scores.offset) || days[0];
+  if (day.error) pad.append(h("p", { class: "err" }, "Couldn't load this day: " + day.error));
+  else if (!day.games.length) pad.append(h("div", { class: "card muted", style: "text-align:center" }, "No games scheduled."));
+  const liveN = day.games.filter((g) => g.state === "in").length;
+  if (liveN) pad.append(h("p", { class: "note", style: "margin:0 0 8px" }, `${liveN} game${liveN > 1 ? "s" : ""} in progress`));
+  day.games.forEach((g) => pad.append(GameCard(g)));
+  pad.append(h("p", { class: "note", style: "text-align:center;margin:14px 0 0" },
+    "Scores update every 30 seconds. Times are in your time zone."));
+  return root;
+}
+
+// ---- appearance
+async function chooseTheme(t) {
+  applyTheme(t); render();
+  if (state.user) {
+    try { await req("/auth/v1/user", { method: "PUT", body: { data: { theme: t } } }); }
+    catch { toast("Couldn't save to your account. It's saved on this device.", true); }
+  }
+}
+function AppearanceCard() {
+  const labels = { system: "System", light: "Light", dark: "Dark" };
+  return h("div", { class: "card stack" }, h("h3", { style: "margin:0" }, "Appearance"),
+    h("div", { class: "seg small", role: "radiogroup", "aria-label": "Appearance" }, THEMES.map((t) =>
+      h("button", { role: "radio", "aria-checked": String(theme === t), class: theme === t ? "on" : "", onclick: () => chooseTheme(t) }, h("b", {}, labels[t])))),
+    h("p", { class: "note", style: "margin:0" }, state.user
+      ? "Saved to your account, so it follows you to any device."
+      : "Saved on this device. Sign in to keep it on every device."));
+}
+
+function AboutFooter() {
+  const repo = CFG.repoUrl && /^https:\/\/github\.com\//.test(CFG.repoUrl) ? CFG.repoUrl : null;
+  return h("footer", { class: "about" },
+    h("span", {}, `${CFG.title} v${CFG.version || "1.0"}`),
+    repo ? h("a", { href: repo, target: "_blank", rel: "noopener" },
+      h("svg", { viewBox: "0 0 16 16", "aria-hidden": "true" }, h("path", { d: "M8 0C3.58 0 0 3.58 0 8a8 8 0 0 0 5.47 7.59c.4.07.55-.17.55-.38v-1.33c-2.23.48-2.7-1.07-2.7-1.07-.36-.92-.89-1.17-.89-1.17-.73-.5.06-.49.06-.49.8.06 1.23.83 1.23.83.72 1.23 1.88.87 2.34.67.07-.52.28-.87.5-1.07-1.78-.2-3.65-.89-3.65-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.28.82 2.15 0 3.07-1.87 3.75-3.66 3.95.29.25.54.73.54 1.48v2.2c0 .21.15.46.55.38A8 8 0 0 0 16 8c0-4.42-3.58-8-8-8Z" })),
+      "View on GitHub") : null);
+}
+
 // ---- me / sign in
 let signInStage = { step: "email", email: "", mode: "link" };
 function MeView() {
   const root = h("div", {}, h("div", { class: "pagehead" }, h("h1", {}, state.user ? "Me" : "Sign in")));
   const pad = h("div", { class: "pad", style: "margin-top:10px" });
   root.append(pad);
-  if (!state.user) { pad.append(SignInCard()); return root; }
+  if (!state.user) { pad.append(SignInCard(), AppearanceCard(), AboutFooter()); return root; }
 
   const prof = myProfile();
   const mgr = prof && state.managers.find((m) => m.name === prof.manager_name);
@@ -362,6 +509,7 @@ function MeView() {
       h("button", { class: "btn outline", onclick: async () => { await reloadAll(); toast(myProfile() ? "Linked!" : "Still not linked."); } }, "Check again")));
   }
 
+  pad.append(AppearanceCard());
   const pw = h("input", { type: "password", placeholder: "New password (8+ characters)", autocomplete: "new-password", minlength: 8 });
   pad.append(h("div", { class: "card stack" }, h("h3", { style: "margin:0" }, "Password (optional)"),
     h("p", { class: "note", style: "margin:0" }, "Sign-in links work fine on their own. Set a password if you'd like a second way in."), pw,
@@ -370,6 +518,7 @@ function MeView() {
       try { await req("/auth/v1/user", { method: "PUT", body: { password: pw.value } }); pw.value = ""; toast("Password saved."); }
       catch (e) { toast(e.message, true); } } }, "Save password")));
   pad.append(h("button", { class: "btn danger", style: "width:100%", onclick: signOut }, "Sign out"));
+  pad.append(AboutFooter());
   return root;
 }
 
@@ -491,21 +640,25 @@ function render() {
   let view, tab = "standings";
   if (state.loading && !state.managers.length) view = h("div", { class: "boot" }, "Loading…");
   else if (hash.startsWith("#/m/")) view = ManagerView(hash.slice(4));
+  else if (hash === "#/scores") { tab = "scores"; view = ScoresView(); if (!scores.data && !scores.loading && !scores.error) loadScores(); startScoresPolling(); }
   else if (hash === "#/rosters") { tab = "rosters"; view = RostersView(); }
   else if (hash === "#/me") { tab = "me"; view = MeView(); }
   else view = StandingsView();
+  if (tab !== "scores") stopScoresPolling();
   $app.replaceChildren(view);
   document.querySelectorAll("#tabs a").forEach((a) => a.classList.toggle("on", a.dataset.tab === tab));
 }
 let lastRoute = "";
 window.addEventListener("hashchange", () => {
   const prevTop = lastRoute; lastRoute = location.hash;
+  if (location.hash === "#/scores" && prevTop !== location.hash) { scores.error = null; loadScores(); }
   render(); if (prevTop !== location.hash) window.scrollTo(0, 0);
 });
 document.addEventListener("visibilitychange", async () => { if (document.visibilityState === "visible" && state.managers.length) { await load(); render(); } });
 
 // ---------------------------------------------------------------- start
 (async function start() {
+  applyTheme(theme);
   // Coming back from a magic link: tokens arrive in the URL hash.
   if (location.hash.includes("access_token=") || location.hash.includes("error_description=")) {
     const p = new URLSearchParams(location.hash.slice(1));

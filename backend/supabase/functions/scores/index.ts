@@ -1,0 +1,168 @@
+// Supabase Edge Function: scores
+//
+// Public, read-only proxy for ESPN's NBA scoreboard. Returns yesterday, today and tomorrow
+// (US Pacific dates) with team abbreviations mapped to the league's own. Responses are
+// cached briefly so many phones never hit ESPN directly.
+//
+//   GET .../functions/v1/scores            -> { days: [yesterday, today, tomorrow], fetchedAt }
+//   GET .../functions/v1/scores?offsets=0  -> only the listed day offsets (-1, 0, 1)
+//
+// Deploy with:  supabase functions deploy scores --no-verify-jwt
+
+import { createClient } from "jsr:@supabase/supabase-js@2";
+
+const CORS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "GET, OPTIONS",
+};
+
+function json(body: unknown, status = 200, extra: Record<string, string> = {}): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...CORS, "Content-Type": "application/json", ...extra },
+  });
+}
+
+const supabase = createClient(
+  Deno.env.get("SUPABASE_URL")!,
+  Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
+);
+
+// ESPN abbreviation -> our abbreviation. Loaded from the teams table, cached for an hour.
+let abbrMap: Map<string, string> | null = null;
+let abbrMapAt = 0;
+async function loadAbbrMap(): Promise<Map<string, string>> {
+  if (abbrMap && Date.now() - abbrMapAt < 3600_000) return abbrMap;
+  const { data, error } = await supabase.from("teams").select("abbr, espn_abbr");
+  if (error) throw error;
+  const m = new Map<string, string>();
+  for (const t of data ?? []) {
+    m.set(String(t.abbr).toUpperCase(), t.abbr);
+    if (t.espn_abbr) m.set(String(t.espn_abbr).toUpperCase(), t.abbr);
+  }
+  abbrMap = m;
+  abbrMapAt = Date.now();
+  return m;
+}
+
+// ---- dates (US Pacific, so late games still count as that evening) ----------
+
+function pacificToday(): { y: number; m: number; d: number } {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Los_Angeles",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date()).split("-").map(Number);
+  return { y: parts[0], m: parts[1], d: parts[2] };
+}
+function shiftDay(base: { y: number; m: number; d: number }, offset: number): string {
+  const dt = new Date(Date.UTC(base.y, base.m - 1, base.d + offset, 12));
+  const y = dt.getUTCFullYear();
+  const m = String(dt.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(dt.getUTCDate()).padStart(2, "0");
+  return `${y}${m}${d}`;
+}
+
+// ---- ESPN -------------------------------------------------------------------
+
+type Side = {
+  abbr: string | null;
+  espnAbbr: string;
+  name: string;
+  score: number | null;
+  record: string | null;
+  winner: boolean;
+};
+type Game = {
+  id: string;
+  start: string;
+  state: "pre" | "in" | "post";
+  detail: string;
+  away: Side;
+  home: Side;
+};
+
+function side(c: any, map: Map<string, string>): Side {
+  const espnAbbr = String(c?.team?.abbreviation ?? "").toUpperCase();
+  const raw = c?.score;
+  const score = raw === undefined || raw === null || raw === "" ? null : Number(raw);
+  return {
+    abbr: map.get(espnAbbr) ?? null,
+    espnAbbr,
+    name: String(c?.team?.displayName ?? c?.team?.name ?? espnAbbr),
+    score: Number.isFinite(score) ? score : null,
+    record: c?.records?.[0]?.summary ?? null,
+    winner: c?.winner === true,
+  };
+}
+
+function parseGames(feed: any, map: Map<string, string>): Game[] {
+  const games: Game[] = [];
+  for (const ev of feed?.events ?? []) {
+    const comp = ev?.competitions?.[0];
+    const comps: any[] = comp?.competitors ?? [];
+    const home = comps.find((c) => c.homeAway === "home");
+    const away = comps.find((c) => c.homeAway === "away");
+    if (!home || !away) continue;
+    const st = String(ev?.status?.type?.state ?? comp?.status?.type?.state ?? "pre");
+    games.push({
+      id: String(ev.id),
+      start: String(ev.date ?? comp?.date ?? ""),
+      state: st === "in" || st === "post" ? st : "pre",
+      detail: String(ev?.status?.type?.shortDetail ?? comp?.status?.type?.shortDetail ?? ""),
+      away: side(away, map),
+      home: side(home, map),
+    });
+  }
+  games.sort((a, b) => Date.parse(a.start) - Date.parse(b.start) || a.id.localeCompare(b.id));
+  return games;
+}
+
+// Short cache per date. Days with live or upcoming games refresh fast; finished days rarely.
+const cache = new Map<string, { at: number; games: Game[] }>();
+
+async function gamesFor(date: string, map: Map<string, string>): Promise<Game[]> {
+  const hit = cache.get(date);
+  if (hit) {
+    const settled = hit.games.length > 0 && hit.games.every((g) => g.state === "post");
+    const ttl = settled ? 300_000 : 20_000;
+    if (Date.now() - hit.at < ttl) return hit.games;
+  }
+  const url = `https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates=${date}`;
+  const res = await fetch(url, { headers: { "User-Agent": "win-total-league/1.0" } });
+  if (!res.ok) throw new Error(`ESPN responded with ${res.status}`);
+  const games = parseGames(await res.json(), map);
+  cache.set(date, { at: Date.now(), games });
+  if (cache.size > 12) cache.delete(cache.keys().next().value!);
+  return games;
+}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
+  if (req.method !== "GET") return json({ error: "Method not allowed" }, 405);
+
+  try {
+    const wanted = (new URL(req.url).searchParams.get("offsets") ?? "-1,0,1")
+      .split(",")
+      .map((s) => parseInt(s, 10))
+      .filter((n) => n >= -1 && n <= 1);
+    const offsets = wanted.length ? wanted : [-1, 0, 1];
+
+    const map = await loadAbbrMap();
+    const today = pacificToday();
+    const days = await Promise.all(offsets.map(async (offset) => {
+      const date = shiftDay(today, offset);
+      try {
+        return { offset, date, games: await gamesFor(date, map), error: null };
+      } catch (e) {
+        return { offset, date, games: [] as Game[], error: String((e as Error)?.message ?? e) };
+      }
+    }));
+
+    return json({ days, fetchedAt: new Date().toISOString() }, 200, { "Cache-Control": "public, max-age=15" });
+  } catch (err) {
+    return json({ error: String((err as Error)?.message ?? err) }, 500);
+  }
+});
