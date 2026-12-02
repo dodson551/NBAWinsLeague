@@ -6,6 +6,8 @@
 //
 //   GET .../functions/v1/scores            -> { days: [yesterday, today, tomorrow], fetchedAt }
 //   GET .../functions/v1/scores?offsets=0  -> only the listed day offsets (-1, 0, 1)
+//   GET .../functions/v1/scores?game=<id>  -> one game: line score, leaders, team stats,
+//                                             box score, season series, injuries
 //
 // Deploy with:  supabase functions deploy scores --no-verify-jwt
 
@@ -139,11 +141,123 @@ async function gamesFor(date: string, map: Map<string, string>): Promise<Game[]>
   return games;
 }
 
+
+// ---- one game -----------------------------------------------------------------
+
+// Team stats shown on the game page, in this order: [ESPN label, label we show].
+const TEAM_STATS: [string, string][] = [
+  ["FG", "Field goals"], ["Field Goal %", "FG %"], ["3PT", "3-pointers"], ["Three Point %", "3P %"],
+  ["FT", "Free throws"], ["Free Throw %", "FT %"], ["Rebounds", "Rebounds"],
+  ["Offensive Rebounds", "Offensive reb."], ["Assists", "Assists"], ["Steals", "Steals"],
+  ["Blocks", "Blocks"], ["Total Turnovers", "Turnovers"], ["Points in Paint", "Points in paint"],
+  ["Fast Break Points", "Fast break pts"], ["Fouls", "Fouls"], ["Largest Lead", "Largest lead"],
+];
+
+function gameDetail(j: any, map: Map<string, string>, id: string) {
+  const comp = j?.header?.competitions?.[0] ?? {};
+  const st = String(comp?.status?.type?.state ?? "pre");
+  const our = (a: any) => map.get(String(a ?? "").toUpperCase()) ?? null;
+
+  const teams = (comp.competitors ?? []).map((c: any) => ({
+    side: c.homeAway === "home" ? "home" : "away",
+    abbr: our(c?.team?.abbreviation),
+    espnAbbr: String(c?.team?.abbreviation ?? ""),
+    name: String(c?.team?.displayName ?? c?.team?.name ?? ""),
+    score: c?.score === undefined || c?.score === "" ? null : Number(c.score),
+    record: c?.record?.[0]?.summary ?? c?.records?.[0]?.summary ?? null,
+    winner: c?.winner === true,
+    linescores: (c?.linescores ?? []).map((l: any) => String(l?.displayValue ?? l?.value ?? "")),
+  })).sort((a: any, b: any) => (a.side === "away" ? -1 : 1) - (b.side === "away" ? -1 : 1));
+
+  const leaders = (j?.leaders ?? []).map((t: any) => ({
+    abbr: our(t?.team?.abbreviation),
+    cats: (t?.leaders ?? []).slice(0, 3).map((cat: any) => {
+      const top = cat?.leaders?.[0];
+      return {
+        name: String(cat?.displayName ?? cat?.name ?? ""),
+        value: String(top?.displayValue ?? ""),
+        player: String(top?.athlete?.shortName ?? top?.athlete?.displayName ?? ""),
+        summary: String(top?.summary ?? ""),
+      };
+    }).filter((c: any) => c.player),
+  })).filter((t: any) => t.cats.length);
+
+  const statTeams = j?.boxscore?.teams ?? [];
+  const statFor = (side: string) => {
+    const t = statTeams.find((x: any) => our(x?.team?.abbreviation) === teams.find((y: any) => y.side === side)?.abbr);
+    const byLabel = new Map<string, string>((t?.statistics ?? []).map((s: any) => [String(s.label), String(s.displayValue ?? "")]));
+    return TEAM_STATS.map(([k]) => byLabel.get(k) ?? "");
+  };
+  const teamStats = statTeams.length
+    ? { labels: TEAM_STATS.map(([, l]) => l), away: statFor("away"), home: statFor("home") }
+    : null;
+
+  const box = (j?.boxscore?.players ?? []).map((t: any) => {
+    const block = t?.statistics?.[0] ?? {};
+    return {
+      abbr: our(t?.team?.abbreviation),
+      labels: block.labels ?? [],
+      totals: block.totals ?? [],
+      players: (block.athletes ?? []).map((a: any) => ({
+        name: String(a?.athlete?.displayName ?? ""),
+        short: String(a?.athlete?.shortName ?? a?.athlete?.displayName ?? ""),
+        pos: String(a?.athlete?.position?.abbreviation ?? ""),
+        starter: a?.starter === true,
+        dnp: a?.didNotPlay === true || !(a?.stats ?? []).length,
+        reason: a?.reason ? String(a.reason) : null,
+        stats: (a?.stats ?? []).map(String),
+      })),
+    };
+  }).filter((t: any) => t.players.length);
+
+  const series = j?.seasonseries?.[0]?.summary ?? null;
+  const injuries = (j?.injuries ?? []).map((t: any) => ({
+    abbr: our(t?.team?.abbreviation),
+    items: (t?.injuries ?? []).map((i: any) => ({
+      name: String(i?.athlete?.displayName ?? ""),
+      status: String(i?.status ?? i?.type?.description ?? ""),
+      detail: String(i?.details?.type ?? ""),
+    })).filter((i: any) => i.name),
+  })).filter((t: any) => t.items.length);
+
+  return {
+    id,
+    state: st === "in" || st === "post" ? st : "pre",
+    detail: String(comp?.status?.type?.shortDetail ?? ""),
+    start: String(comp?.date ?? ""),
+    venue: j?.gameInfo?.venue?.fullName ?? null,
+    teams, leaders, teamStats, box, series, injuries,
+  };
+}
+
+const gameCache = new Map<string, { at: number; data: any }>();
+async function gameFor(id: string, map: Map<string, string>) {
+  const hit = gameCache.get(id);
+  if (hit) {
+    const ttl = hit.data.state === "post" ? 300_000 : hit.data.state === "in" ? 20_000 : 120_000;
+    if (Date.now() - hit.at < ttl) return hit.data;
+  }
+  const url = `https://site.api.espn.com/apis/site/v2/sports/basketball/nba/summary?event=${id}`;
+  const res = await fetch(url, { headers: { "User-Agent": "win-total-league/1.0" } });
+  if (!res.ok) throw new Error(`ESPN responded with ${res.status}`);
+  const data = gameDetail(await res.json(), map, id);
+  gameCache.set(id, { at: Date.now(), data });
+  if (gameCache.size > 40) gameCache.delete(gameCache.keys().next().value!);
+  return data;
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
   if (req.method !== "GET") return json({ error: "Method not allowed" }, 405);
 
   try {
+    const game = new URL(req.url).searchParams.get("game");
+    if (game !== null) {
+      if (!/^\d{1,12}$/.test(game)) return json({ error: "Bad game id" }, 400);
+      const data = await gameFor(game, await loadAbbrMap());
+      const age = data.state === "in" ? 15 : 60;
+      return json(data, 200, { "Cache-Control": `public, max-age=${age}` });
+    }
     const wanted = (new URL(req.url).searchParams.get("offsets") ?? "-1,0,1")
       .split(",")
       .map((s) => parseInt(s, 10))

@@ -215,8 +215,10 @@ function Hero() {
       h("img", { class: "logo", src: "icons/icon-192.png?v=2", alt: "", width: 40, height: 40 }),
       CFG.title),
     h("div", { class: "sub" },
-      h("span", {}, state.season ? `${state.season.name} season` : ""),
-      h("span", {}, upd ? "Updated " + relTime(upd) : "")));
+      h("span", {}, state.season ? `${state.season.name} season` : "")),
+    h("div", { class: "sync" },
+      h("svg", { viewBox: "0 0 24 24", "aria-hidden": "true" }, h("circle", { cx: 12, cy: 12, r: 9 }), h("path", { d: "M12 7v5l3 2" })),
+      h("span", { class: "since", "data-ts": upd ? String(upd.getTime()) : "" }, syncText(upd))));
 }
 
 function StandingsView() {
@@ -227,12 +229,14 @@ function StandingsView() {
     return root;
   }
   root.append(h("div", { class: "cols" }, h("span", { class: "r" }, "RANK"), h("span", {}, "MANAGER"), h("span", { class: "w" }, "WINS")));
+  const me = myManager();
   for (const r of standings()) {
-    root.append(h("a", { class: "row", href: "#/m/" + r.manager.id, "aria-label": `${r.manager.name}, rank ${r.label}, ${r.total} wins` },
+    const mine = !!me && r.manager.id === me.id;
+    root.append(h("a", { class: "row" + (mine ? " me" : ""), href: "#/m/" + r.manager.id, "aria-label": `${r.manager.name}${mine ? " (you)" : ""}, rank ${r.label}, ${r.total} wins` },
       h("div", { class: "rank" }, h("b", {}, r.label), Delta(r.delta)),
       Avatar(r.manager.name, r.manager.color, 44),
       h("div", { class: "who" },
-        h("div", { class: "name" }, r.manager.name),
+        h("div", { class: "name" }, r.manager.name, mine ? h("span", { class: "you" }, "You") : null),
         h("div", { class: "chips" }, r.manager.teams.map((a) =>
           h("div", { class: "chip" }, Badge(a && state.teams[a], a || "", { hgt: 30, stripe: 3, fs: 10 }),
             h("div", { class: "rec num" }, recText(a)))))),
@@ -365,14 +369,17 @@ function InvitesCard() {
 
 
 // ---- scores
-const scores = { data: null, loading: false, error: null, offset: 0, timer: null };
+const scores = { data: null, loading: false, error: null, offset: 0, timer: null, mine: lsGet("league.scoresMine") === "1" };
+// The signed-in manager, when their account is linked.
+const myManager = () => { const p = myProfile(); return p ? state.managers.find((m) => m.name === p.manager_name) : null; };
+const touchesManager = (g, m) => [g.away.abbr, g.home.abbr].some((a) => a && m.teams.includes(a));
 async function loadScores() {
   scores.loading = true;
   try {
     const res = await fetch(`${BASE}/functions/v1/scores`, { headers: { apikey: KEY, Authorization: "Bearer " + KEY } });
     const body = await res.json();
     if (!res.ok) throw new Error(body.error || "Couldn't load scores.");
-    scores.data = body; scores.error = null;
+    scores.data = body; scores.error = null; scores.at = Date.now();
   } catch (e) { scores.error = scores.data ? null : e.message; }
   scores.loading = false;
   if ((location.hash || "") === "#/scores") render();
@@ -396,7 +403,7 @@ const dayLabel = (d, offset) => {
   return [offset === 0 ? "Today" : offset < 0 ? "Yesterday" : "Tomorrow",
           dt.toLocaleDateString([], { weekday: "short", month: "numeric", day: "numeric" })];
 };
-function GameSide(sd, game) {
+function GameSide(sd, game, me = null) {
   const team = sd.abbr && state.teams[sd.abbr];
   const owners = ownersOf(sd.abbr);
   const final = game.state === "post", dim = final && !sd.winner;
@@ -406,19 +413,20 @@ function GameSide(sd, game) {
       h("div", { class: "gt" }, sd.name, sd.record ? h("span", { class: "grec" }, " " + sd.record) : null),
       owners.length
         ? h("div", { class: "owners" }, owners.map(([m, n]) =>
-            h("span", { class: "owner" }, Avatar(m.name, m.color, 16), m.name + (n > 1 ? " ×" + n : ""))))
+            h("span", { class: "owner" + (me && m.id === me.id ? " me" : ""), title: me && m.id === me.id ? "Your team" : null },
+              Avatar(m.name, m.color, 16), m.name + (n > 1 ? " ×" + n : ""))))
         : null),
     h("div", { class: "gscore num" + (final && sd.winner ? " win" : "") }, sd.score == null ? "" : sd.score));
 }
-function GameCard(g) {
+function GameCard(g, me = null) {
   const live = g.state === "in";
   const status = g.state === "pre"
     ? new Date(g.start).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
     : g.detail || (g.state === "post" ? "Final" : "Live");
   const mine = [g.away, g.home].some((s) => ownersOf(s.abbr).length);
-  return h("div", { class: "game" + (live ? " live" : "") + (mine ? "" : " nomine"), "aria-label": `${g.away.name} at ${g.home.name}, ${status}` },
+  return h("a", { class: "game" + (live ? " live" : "") + (mine ? "" : " nomine"), href: "#/game/" + encodeURIComponent(g.id), "aria-label": `${g.away.name} at ${g.home.name}, ${status}. Open game details` },
     h("div", { class: "gstatus" }, live ? h("i", { class: "pulse" }) : null, h("span", {}, status)),
-    GameSide(g.away, g), GameSide(g.home, g));
+    GameSide(g.away, g, me), GameSide(g.home, g, me));
 }
 function ScoresView() {
   const root = h("div", {}, h("div", { class: "pagehead" }, h("h1", {}, "Scores")));
@@ -438,13 +446,27 @@ function ScoresView() {
   }));
   pad.append(seg);
   const day = days.find((d) => d.offset === scores.offset) || days[0];
+  const me = myManager();
+  const filtering = !!me && scores.mine;
+  if (me) {
+    const mineCount = day.games.filter((g) => touchesManager(g, me)).length;
+    pad.append(h("div", { class: "filter" },
+      h("div", { class: "seg two small", role: "radiogroup", "aria-label": "Which games" },
+        [["All games", false], ["My teams", true]].map(([label, val]) =>
+          h("button", { role: "radio", "aria-checked": String(scores.mine === val), class: scores.mine === val ? "on" : "",
+            onclick: () => { scores.mine = val; lsSet("league.scoresMine", val ? "1" : null); render(); } },
+            h("b", {}, label), val ? h("small", {}, `${mineCount} of ${day.games.length}`) : h("small", {}, `${day.games.length} games`))))));
+  }
+  const shown = filtering ? day.games.filter((g) => touchesManager(g, me)) : day.games;
   if (day.error) pad.append(h("p", { class: "err" }, "Couldn't load this day: " + day.error));
   else if (!day.games.length) pad.append(h("div", { class: "card muted", style: "text-align:center" }, "No games scheduled."));
-  const liveN = day.games.filter((g) => g.state === "in").length;
+  else if (!shown.length) pad.append(h("div", { class: "card muted", style: "text-align:center" },
+    "None of your teams play " + (scores.offset === 0 ? "today." : scores.offset < 0 ? "yesterday." : "tomorrow.")));
+  const liveN = shown.filter((g) => g.state === "in").length;
   if (liveN) pad.append(h("p", { class: "note", style: "margin:0 0 8px" }, `${liveN} game${liveN > 1 ? "s" : ""} in progress`));
-  day.games.forEach((g) => pad.append(GameCard(g)));
-  pad.append(h("p", { class: "note", style: "text-align:center;margin:14px 0 0" },
-    "Scores update every 30 seconds. Times are in your time zone."));
+  shown.forEach((g) => pad.append(GameCard(g, me)));
+  pad.append(h("div", { class: "pillwrap" }, SyncPill("Updates every 30 seconds", scores.at),
+    h("p", { class: "note" }, "Times are in your time zone.")));
   return root;
 }
 
@@ -473,6 +495,142 @@ function AboutFooter() {
     repo ? h("a", { href: repo, target: "_blank", rel: "noopener" },
       h("svg", { viewBox: "0 0 16 16", "aria-hidden": "true" }, h("path", { d: "M8 0C3.58 0 0 3.58 0 8a8 8 0 0 0 5.47 7.59c.4.07.55-.17.55-.38v-1.33c-2.23.48-2.7-1.07-2.7-1.07-.36-.92-.89-1.17-.89-1.17-.73-.5.06-.49.06-.49.8.06 1.23.83 1.23.83.72 1.23 1.88.87 2.34.67.07-.52.28-.87.5-1.07-1.78-.2-3.65-.89-3.65-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.28.82 2.15 0 3.07-1.87 3.75-3.66 3.95.29.25.54.73.54 1.48v2.2c0 .21.15.46.55.38A8 8 0 0 0 16 8c0-4.42-3.58-8-8-8Z" })),
       "View on GitHub") : null);
+}
+
+
+// ---- game page
+const game = { id: null, data: null, error: null, loading: false, tab: 0, timer: null };
+async function loadGame(id) {
+  if (game.id !== id) { game.id = id; game.data = null; game.error = null; game.tab = 0; }
+  game.loading = true;
+  try {
+    const res = await fetch(`${BASE}/functions/v1/scores?game=${encodeURIComponent(id)}`, { headers: { apikey: KEY, Authorization: "Bearer " + KEY } });
+    const body = await res.json();
+    if (!res.ok) throw new Error(body.error || "Couldn't load this game.");
+    if (game.id === id) { game.data = body; game.error = null; game.at = Date.now(); }
+  } catch (e) { if (game.id === id && !game.data) game.error = e.message; }
+  game.loading = false;
+  if (location.hash === "#/game/" + encodeURIComponent(id)) render();
+}
+function startGamePolling() {
+  stopGamePolling();
+  game.timer = setInterval(() => {
+    if (document.visibilityState === "visible" && game.data?.state === "in" && location.hash.startsWith("#/game/")) loadGame(game.id);
+  }, 30000);
+}
+function stopGamePolling() { clearInterval(game.timer); game.timer = null; }
+
+function GameHeaderSide(t, d) {
+  const team = t.abbr && state.teams[t.abbr];
+  const final = d.state === "post", dim = final && !t.winner;
+  return h("div", { class: "gside big" + (dim ? " dim" : "") },
+    Badge(team, t.abbr || t.espnAbbr, { w: 60, hgt: 52, stripe: 5, fs: 14 }),
+    h("div", { class: "gname" },
+      h("div", { class: "gt" }, t.name, t.record ? h("span", { class: "grec" }, " " + t.record) : null),
+      (() => { const o = ownersOf(t.abbr); return o.length ? h("div", { class: "owners" }, o.map(([m, n]) =>
+        h("span", { class: "owner" }, Avatar(m.name, m.color, 16), m.name + (n > 1 ? " ×" + n : "")))) : null; })()),
+    h("div", { class: "gscore num" + (final && t.winner ? " win" : "") }, t.score == null ? "" : t.score));
+}
+const section = (title, ...kids) => h("section", { class: "gsec" }, h("h2", {}, title), ...kids);
+
+function LineScore(d) {
+  const n = Math.max(...d.teams.map((t) => t.linescores.length));
+  if (!n) return null;
+  const heads = Array.from({ length: n }, (_, i) => (i < 4 ? `Q${i + 1}` : n === 5 && i === 4 ? "OT" : `OT${i - 3}`));
+  return section("Score by quarter", h("div", { class: "tablewrap" }, h("table", { class: "lines num" },
+    h("thead", {}, h("tr", {}, h("th", {}, ""), heads.map((x) => h("th", {}, x)), h("th", {}, "T"))),
+    h("tbody", {}, d.teams.map((t) => h("tr", {},
+      h("th", {}, t.abbr || t.espnAbbr),
+      heads.map((_, i) => h("td", {}, t.linescores[i] ?? "")),
+      h("td", { class: "tot" }, t.score ?? "")))))));
+}
+
+function Leaders(d) {
+  if (!d.leaders.length) return null;
+  const [away, home] = d.teams;
+  const pick = (t) => d.leaders.find((l) => l.abbr && l.abbr === t.abbr) || { cats: [] };
+  const A = pick(away), H = pick(home);
+  const names = [...new Set([...A.cats, ...H.cats].map((c) => c.name))];
+  const cell = (c, align) => c ? h("div", { class: "lead " + align },
+    h("b", { class: "num" }, c.value), h("div", {}, c.player), h("small", {}, c.summary)) : h("div", {});
+  return section(d.state === "pre" ? "Season leaders" : "Game leaders",
+    h("div", { class: "leaders" },
+      h("div", { class: "lhead" }, h("span", {}, away.abbr || away.espnAbbr), h("span", {}), h("span", {}, home.abbr || home.espnAbbr)),
+      names.map((nm) => h("div", { class: "lrow" },
+        cell(A.cats.find((c) => c.name === nm), "l"),
+        h("div", { class: "lcat" }, nm),
+        cell(H.cats.find((c) => c.name === nm), "r")))));
+}
+
+function TeamStats(d) {
+  if (d.state === "pre" || !d.teamStats) return null;
+  const ts = d.teamStats;
+  const rows = ts.labels.map((l, i) => [l, ts.away[i], ts.home[i]]).filter(([, a, b]) => a || b);
+  if (!rows.length) return null;
+  const [away, home] = d.teams;
+  return section("Team stats", h("div", { class: "tstats num" },
+    h("div", { class: "trow2 head" }, h("span", {}, away.abbr || away.espnAbbr), h("span", {}), h("span", {}, home.abbr || home.espnAbbr)),
+    rows.map(([l, a, b]) => h("div", { class: "trow2" }, h("span", {}, a), h("span", { class: "lbl" }, l), h("span", {}, b)))));
+}
+
+function BoxScore(d) {
+  if (!d.box.length) return null;
+  const order = d.teams.map((t) => d.box.find((b) => b.abbr && b.abbr === t.abbr)).filter(Boolean);
+  const boxes = order.length ? order : d.box;
+  const cur = boxes[Math.min(game.tab, boxes.length - 1)];
+  const tabs = h("div", { class: "seg two", role: "tablist" }, boxes.map((b, i) =>
+    h("button", { role: "tab", "aria-selected": String(b === cur), class: b === cur ? "on" : "", onclick: () => { game.tab = i; render(); } },
+      h("b", {}, (b.abbr && state.teams[b.abbr]?.name) || b.abbr || "Team"))));
+  const cols = cur.labels.length;
+  const starters = cur.players.filter((p) => p.starter), bench = cur.players.filter((p) => !p.starter);
+  const prow = (p) => h("tr", { class: p.dnp ? "dnp" : "" },
+    h("th", { scope: "row" }, h("span", { class: "pn" }, p.short), p.pos ? h("span", { class: "pp" }, " " + p.pos) : null),
+    p.dnp ? h("td", { colspan: cols, class: "reason" }, p.reason ? p.reason.toLowerCase().replace(/^\w/, (c) => c.toUpperCase()) : "Did not play")
+          : p.stats.map((v) => h("td", {}, v)));
+  const group = (label) => h("tr", { class: "grp" }, h("th", { scope: "row" }, label), h("td", { colspan: cols }));
+  return section("Box score", tabs, h("div", { class: "tablewrap" }, h("table", { class: "box num" },
+    h("thead", {}, h("tr", {}, h("th", {}, "Player"), cur.labels.map((l) => h("th", {}, l)))),
+    h("tbody", {},
+      starters.length ? group("Starters") : null, starters.map(prow),
+      bench.length ? group("Bench") : null, bench.map(prow),
+      cur.totals.some((x) => x) ? h("tr", { class: "totals" }, h("th", { scope: "row" }, "Totals"), cur.totals.map((v) => h("td", {}, v))) : null))));
+}
+
+function Preview(d) {
+  if (d.state !== "pre") return null;
+  const parts = [];
+  if (d.series) parts.push(section("Season series", h("p", { class: "plain" }, d.series)));
+  const injOrder = [...d.injuries].sort((a, b) => d.teams.findIndex((t) => t.abbr === a.abbr) - d.teams.findIndex((t) => t.abbr === b.abbr));
+  if (injOrder.length) parts.push(section("Injury report", injOrder.map((t) =>
+    h("div", { class: "inj" }, h("h3", {}, (t.abbr && state.teams[t.abbr]?.name) || t.abbr || "Team"),
+      t.items.map((i) => h("div", { class: "injrow" }, h("span", {}, i.name),
+        h("span", { class: "muted" }, [i.status, i.detail].filter(Boolean).join(" · "))))))));
+  return parts;
+}
+
+function GameView(id) {
+  const root = h("div", {}, h("div", { class: "pagehead", style: "padding-bottom:12px" }, h("a", { class: "back", href: "#/scores" }, "‹ Scores")));
+  const pad = h("div", { class: "pad" });
+  root.append(pad);
+  const d = game.id === id ? game.data : null;
+  if (!d) {
+    pad.append(game.error && game.id === id
+      ? h("div", { class: "card" }, h("p", { class: "err" }, game.error), h("button", { class: "btn", onclick: () => loadGame(id) }, "Try again"))
+      : h("p", { class: "muted", style: "text-align:center;padding:40px 0" }, "Loading game…"));
+    return root;
+  }
+  const live = d.state === "in";
+  const status = d.state === "pre"
+    ? new Date(d.start).toLocaleString([], { weekday: "short", month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit" })
+    : d.detail || (d.state === "post" ? "Final" : "Live");
+  pad.append(h("div", { class: "game head" + (live ? " live" : "") },
+    h("div", { class: "gstatus" }, live ? h("i", { class: "pulse" }) : null, h("span", {}, status)),
+    d.teams.map((t) => GameHeaderSide(t, d)),
+    d.venue ? h("div", { class: "venue" }, d.venue) : null));
+  pad.append(...[LineScore(d), Leaders(d), TeamStats(d), BoxScore(d), Preview(d)].flat().filter(Boolean));
+  if (d.state !== "pre" && d.series) pad.append(h("p", { class: "note", style: "text-align:center" }, d.series));
+  if (live) pad.append(h("div", { class: "pillwrap" }, SyncPill("Updates every 30 seconds", game.at)));
+  return root;
 }
 
 // ---- me / sign in
@@ -634,17 +792,48 @@ async function removeAvatar() {
   } catch (e) { toast(e.message, true); }
 }
 
+function shortAgo(d) {
+  const m = Math.max(0, Math.round((Date.now() - d) / 60000));
+  if (m < 1) return "just now";
+  if (m < 60) return `${m} min ago`;
+  const hrs = Math.round(m / 60);
+  if (hrs < 24) return `${hrs} hr${hrs > 1 ? "s" : ""} ago`;
+  const days = Math.round(hrs / 24);
+  return `${days} day${days > 1 ? "s" : ""} ago`;
+}
+function SyncPill(prefix, when) {
+  return h("div", { class: "syncpill" },
+    h("svg", { viewBox: "0 0 24 24", "aria-hidden": "true" }, h("circle", { cx: 12, cy: 12, r: 9 }), h("path", { d: "M12 7v5l3 2" })),
+    h("span", { class: "since", "data-ts": when ? String(when) : "", "data-prefix": prefix }, pillText(prefix, when ? new Date(when) : null)));
+}
+function pillText(prefix, d) { return prefix + (d ? " · Last update " + shortAgo(d) : ""); }
+function syncText(d) { return "Updates every hour" + (d ? " · Last update " + shortAgo(d) : ""); }
+setInterval(() => {
+  document.querySelectorAll(".since[data-ts]").forEach((el) => {
+    if (!el.dataset.ts) return;
+    const d = new Date(+el.dataset.ts);
+    el.textContent = el.dataset.prefix ? pillText(el.dataset.prefix, d) : syncText(d);
+  });
+}, 30000);
+
 // ---------------------------------------------------------------- router
 function render() {
   const hash = location.hash || "#/";
   let view, tab = "standings";
   if (state.loading && !state.managers.length) view = h("div", { class: "boot" }, "Loading…");
   else if (hash.startsWith("#/m/")) view = ManagerView(hash.slice(4));
+  else if (hash.startsWith("#/game/")) {
+    tab = "scores";
+    const id = decodeURIComponent(hash.slice(7));
+    if (game.id !== id && !game.loading) loadGame(id);
+    view = GameView(id); startGamePolling();
+  }
   else if (hash === "#/scores") { tab = "scores"; view = ScoresView(); if (!scores.data && !scores.loading && !scores.error) loadScores(); startScoresPolling(); }
   else if (hash === "#/rosters") { tab = "rosters"; view = RostersView(); }
   else if (hash === "#/me") { tab = "me"; view = MeView(); }
   else view = StandingsView();
-  if (tab !== "scores") stopScoresPolling();
+  if (tab !== "scores" || hash.startsWith("#/game/")) stopScoresPolling();
+  if (!hash.startsWith("#/game/")) stopGamePolling();
   $app.replaceChildren(view);
   document.querySelectorAll("#tabs a").forEach((a) => a.classList.toggle("on", a.dataset.tab === tab));
 }
@@ -652,6 +841,10 @@ let lastRoute = "";
 window.addEventListener("hashchange", () => {
   const prevTop = lastRoute; lastRoute = location.hash;
   if (location.hash === "#/scores" && prevTop !== location.hash) { scores.error = null; loadScores(); }
+  if (location.hash.startsWith("#/game/") && prevTop !== location.hash) {
+    const id = decodeURIComponent(location.hash.slice(7));
+    if (game.id === id) loadGame(id);
+  }
   render(); if (prevTop !== location.hash) window.scrollTo(0, 0);
 });
 document.addEventListener("visibilitychange", async () => { if (document.visibilityState === "visible" && state.managers.length) { await load(); render(); } });

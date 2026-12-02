@@ -2,13 +2,15 @@
 
 A private web app for a fantasy league where every manager drafts five NBA teams and the standings are their combined regular-season wins. Records update on their own every hour, so the standings take care of themselves all season.
 
-**Current version:** 1.1
+**Current version:** 1.2
 
 ## Features
 
-- **Standings:** managers ranked by total wins, with ties (`T-2`), weekly rank movement arrows, and each manager's five teams and records at a glance.
+- **Standings:** managers ranked by total wins, with ties (`T-2`), weekly rank movement arrows, and each manager's five teams and records at a glance. Your own row is highlighted, and the header shows when records were last updated.
 - **Manager pages:** each team's record and its share of the manager's total.
 - **Scores:** yesterday's, today's and tomorrow's games with live scores, refreshing every 30 seconds. Each game shows which managers own each team.
+- **My teams filter:** signed-in managers can switch the Scores tab to only the games involving their own five teams. Their own chip is highlighted on every game.
+- **Game pages:** tap a game for the score by quarter, game leaders, team stats and full box scores. Upcoming games show season leaders, the season series and the injury report.
 - **Team logos** throughout, with dark-mode versions.
 - **Accounts:** sign in with an emailed link (or a code, or a password). The commissioner links each friend's email to their manager.
 - **Avatars:** each manager uploads their own photo.
@@ -26,7 +28,7 @@ A private web app for a fantasy league where every manager drafts five NBA teams
 - **`web/`** is a static site with no build step: plain HTML, CSS and JavaScript. It's hosted on Cloudflare.
 - **Supabase** stores the league (teams, seasons, managers, rosters, records and weekly snapshots) and handles sign-in and avatar storage. Row-level security means anyone can read the league, but only the commissioner can change rosters, and the roster lock is enforced inside the database.
 - **`sync-records`** (Edge Function) pulls every team's record from ESPN. A scheduled job runs it every hour and saves a weekly rank snapshot each Monday at 2 AM Pacific; the arrows compare against that snapshot.
-- **`scores`** (Edge Function) is a small cached proxy for ESPN's scoreboard, so phones never call ESPN directly.
+- **`scores`** (Edge Function) is a small cached proxy for ESPN's scoreboard and game summaries, so phones never call ESPN directly.
 
 ## Repository layout
 
@@ -93,6 +95,14 @@ Edit `web/config.js` with your Supabase URL and **anon** key (Project Settings â
 - **Releasing an update:** change `version` in `web/config.js`, then commit and deploy. The version shows at the bottom of the Me tab.
 
 ## Changelog
+
+**1.2**
+- Game pages: tap any game for the score by quarter, game leaders, team stats and full box scores.
+- Upcoming games show season leaders, the season series and the injury report.
+- Live game pages refresh every 30 seconds.
+- "My teams" filter on the Scores tab, with your own manager chip highlighted on every game.
+- Your row is highlighted on the Standings page when you're signed in.
+- The Standings header notes that records update every hour and shows the time since the last update.
 
 **1.1**
 - Scores tab with live games for yesterday, today and tomorrow, showing which managers own each team.
