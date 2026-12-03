@@ -2,7 +2,8 @@
   --bg: #F2F5FB; --surface: #FFFFFF; --raised: #E7ECF6; --line: #D9E0EC;
   --text: #0B1020; --muted: #5B6478; --accent: #0F766E; --on-accent: #FFFFFF;
   --up: #15803D; --down: #B91C1C;
-  --hdr-a: #14B8A6; --hdr-b: #2563EB; --tile: #FFFFFF;
+  --hdr-a: #14B8A6; --hdr-b: #2563EB; --tile: #FFFFFF; --wash: 7%;
+  --score: "Barlow Condensed", "Arial Narrow", "Roboto Condensed", sans-serif;
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
@@ -10,7 +11,7 @@
     --bg: #070B1A; --surface: #0F1630; --raised: #18223F; --line: #1E2848;
     --text: #F2F5FF; --muted: #8E98B5; --accent: #5EEAD4; --on-accent: #04201B;
     --up: #4ADE80; --down: #FB7185;
-    --hdr-a: #0F766E; --hdr-b: #1E2A78; --tile: #E9EEF8;
+    --hdr-a: #0F766E; --hdr-b: #1E2A78; --tile: #E9EEF8; --wash: 12%;
     color-scheme: dark;
   }
 }
@@ -250,3 +251,45 @@ thead th { font-size: 11px; font-weight: 600; color: var(--muted); letter-spacin
 .syncpill { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; color: var(--muted);
   background: var(--raised); border: 1px solid var(--line); border-radius: 999px; padding: 5px 12px 5px 8px; max-width: 100%; }
 .syncpill svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; flex: none; }
+
+/* ---- 1.3 design pass: scoreboard numbers, roster list, gap to first ---- */
+.hero h1, .pagehead h1, .wins, .rank b, .banner .big b, .gscore, .trow .rec, .lead b, .banner h2 {
+  font-family: var(--score); font-weight: 700; letter-spacing: 0; }
+.hero h1 { font-size: 36px; }
+.pagehead h1 { font-size: 36px; }
+.wins { font-size: 40px; line-height: 1; }
+.rank b { font-size: 26px; }
+.banner .big b { font-size: 60px; }
+.banner .big small { font-size: 12px; letter-spacing: 0; font-weight: 600; text-transform: none; }
+.gscore { font-size: 34px; }
+.gside.big .gscore { font-size: 44px; }
+.trow .rec { font-size: 26px; }
+.lead b { font-size: 26px; }
+.row { padding-top: 14px; padding-bottom: 14px; }
+.winsbox { flex: none; text-align: right; min-width: 52px; }
+.gap { font-size: 11px; font-weight: 600; color: var(--muted); margin-top: 3px; white-space: nowrap; }
+.gap.lead { color: var(--accent); }
+.chip .rec { font-size: 11px; white-space: nowrap; letter-spacing: -.02em; }
+.grec { white-space: nowrap; }
+.gsec h2 { font-size: 15px; font-weight: 700; letter-spacing: 0; text-transform: none; color: var(--text); }
+.lcat { text-transform: none; letter-spacing: 0; font-size: 12px; }
+.lhead, .trow2.head { letter-spacing: 0; }
+.box .grp th, .box .grp td { text-transform: none; letter-spacing: 0; font-size: 11px; }
+.rlist { display: grid; }
+.ritem { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); }
+.ritem:first-child { border-top: 0; }
+.rname { flex: 1; min-width: 0; font-weight: 600; font-size: 15px; }
+.rrec { color: var(--muted); font-weight: 600; font-size: 14px; }
+.statusline { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: -2px 0 10px; min-height: 32px; }
+.chiptoggle { border: 1.5px solid var(--line); background: var(--surface); color: var(--text); border-radius: 999px;
+  padding: 6px 14px; font-size: 13px; font-weight: 650; cursor: pointer; min-height: 32px; }
+.chiptoggle.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+
+/* pull to refresh */
+.ptr { position: fixed; left: 50%; top: calc(env(safe-area-inset-top) + 8px); z-index: 20; width: 36px; height: 36px; margin-left: -18px;
+  border-radius: 50%; background: var(--surface); border: 1px solid var(--line); box-shadow: 0 4px 14px rgba(0,0,0,.2);
+  display: grid; place-items: center; color: var(--accent); opacity: 0; transform: translateY(-60px); pointer-events: none; }
+.ptr svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
+.ptr.spin svg { animation: ptrspin .8s linear infinite; }
+@keyframes ptrspin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .ptr.spin svg { animation: none; } }

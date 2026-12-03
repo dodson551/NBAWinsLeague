@@ -228,8 +228,8 @@ function StandingsView() {
       h("button", { class: "btn", onclick: reloadAll }, "Try again")));
     return root;
   }
-  root.append(h("div", { class: "cols" }, h("span", { class: "r" }, "RANK"), h("span", {}, "MANAGER"), h("span", { class: "w" }, "WINS")));
   const me = myManager();
+  const leadTotal = standings()[0]?.total ?? 0;
   for (const r of standings()) {
     const mine = !!me && r.manager.id === me.id;
     root.append(h("a", { class: "row" + (mine ? " me" : ""), href: "#/m/" + r.manager.id, "aria-label": `${r.manager.name}${mine ? " (you)" : ""}, rank ${r.label}, ${r.total} wins` },
@@ -240,7 +240,8 @@ function StandingsView() {
         h("div", { class: "chips" }, r.manager.teams.map((a) =>
           h("div", { class: "chip" }, Badge(a && state.teams[a], a || "", { hgt: 30, stripe: 3, fs: 10 }),
             h("div", { class: "rec num" }, recText(a)))))),
-      h("div", { class: "wins num" }, r.total)));
+      h("div", { class: "winsbox" }, h("div", { class: "wins num" }, r.total),
+        h("div", { class: "gap" + (r.total === leadTotal ? " lead" : "") }, r.total === leadTotal ? "Leader" : `${leadTotal - r.total} back`))));
   }
   root.append(h("p", { class: "note pad", style: "text-align:center;margin-top:16px" },
     h("button", { class: "btn link", onclick: async () => { await load(); render(); toast("Updated"); } }, "Refresh")));
@@ -257,11 +258,11 @@ function ManagerView(id) {
     Avatar(row.manager.name, row.manager.color, 64),
     h("div", { style: "min-width:0" }, h("h2", {}, row.manager.name),
       h("div", { class: "note" }, `Rank ${row.label} of ${rows.length}` + (behind > 0 ? ` · ${behind} behind the lead` : " · League leader"))),
-    h("div", { class: "big" }, h("b", { class: "num" }, row.total), h("small", {}, "TOTAL WINS"))));
+    h("div", { class: "big" }, h("b", { class: "num" }, row.total), h("small", {}, "wins"))));
   row.manager.teams.forEach((abbr, i) => {
     const team = abbr && state.teams[abbr];
     const w = winsOf(abbr), share = row.total > 0 ? w / row.total : 0;
-    root.append(h("div", { class: "trow", style: team ? `background:linear-gradient(90deg,${team.primary_color}1f,${team.primary_color}1f,${team.secondary_color}1f)` : "" },
+    root.append(h("div", { class: "trow", style: team ? `background:linear-gradient(90deg,color-mix(in srgb,${team.primary_color} var(--wash),transparent),color-mix(in srgb,${team.primary_color} var(--wash),transparent),color-mix(in srgb,${team.secondary_color} var(--wash),transparent))` : "" },
       h("div", { class: "idx" }, i + 1),
       Badge(team, abbr || "", { w: 52, hgt: 44, stripe: 6 }),
       h("div", { class: "mid" },
@@ -299,6 +300,17 @@ function RostersView() {
     const card = h("div", { class: "card" },
       h("div", { class: "head" }, Avatar(m.name, m.color, 32), h("b", {}, m.name),
         h("span", { class: "tot num" }, `${totalOf(m)} wins`)));
+    if (!edit) {
+      card.append(h("div", { class: "rlist" }, m.teams.map((abbr) => {
+        const team = abbr && state.teams[abbr];
+        return h("div", { class: "ritem" },
+          Badge(team, abbr || "", { w: 36, hgt: 30, stripe: 3, fs: 10 }),
+          h("span", { class: "rname" }, team ? team.name : "No team"),
+          h("span", { class: "rrec num" }, abbr ? recText(abbr) : ""));
+      })));
+      pad.append(card);
+      continue;
+    }
     const grid = h("div", { class: "grid2" });
     m.teams.forEach((abbr, i) => {
       const team = abbr && state.teams[abbr];
@@ -317,7 +329,6 @@ function RostersView() {
         badgeEl.replaceWith(fresh); badgeEl = fresh;
       });
       grid.append(h("div", { class: "slot" },
-        h("label", {}, `TEAM ${i + 1}`),
         h("div", { class: "slotctl" }, badgeEl, control)));
     });
     card.append(grid);
@@ -448,22 +459,18 @@ function ScoresView() {
   const day = days.find((d) => d.offset === scores.offset) || days[0];
   const me = myManager();
   const filtering = !!me && scores.mine;
-  if (me) {
-    const mineCount = day.games.filter((g) => touchesManager(g, me)).length;
-    pad.append(h("div", { class: "filter" },
-      h("div", { class: "seg two small", role: "radiogroup", "aria-label": "Which games" },
-        [["All games", false], ["My teams", true]].map(([label, val]) =>
-          h("button", { role: "radio", "aria-checked": String(scores.mine === val), class: scores.mine === val ? "on" : "",
-            onclick: () => { scores.mine = val; lsSet("league.scoresMine", val ? "1" : null); render(); } },
-            h("b", {}, label), val ? h("small", {}, `${mineCount} of ${day.games.length}`) : h("small", {}, `${day.games.length} games`))))));
-  }
   const shown = filtering ? day.games.filter((g) => touchesManager(g, me)) : day.games;
+  const liveN = shown.filter((g) => g.state === "in").length;
+  const countText = `${shown.length} game${shown.length === 1 ? "" : "s"}` + (liveN ? `, ${liveN} live` : "");
+  pad.append(h("div", { class: "statusline" },
+    h("span", { class: "note" }, day.games.length ? countText : ""),
+    me ? h("button", { class: "chiptoggle" + (scores.mine ? " on" : ""), "aria-pressed": String(scores.mine),
+      onclick: () => { scores.mine = !scores.mine; lsSet("league.scoresMine", scores.mine ? "1" : null); render(); } },
+      scores.mine ? "✓ My teams" : "My teams") : null));
   if (day.error) pad.append(h("p", { class: "err" }, "Couldn't load this day: " + day.error));
   else if (!day.games.length) pad.append(h("div", { class: "card muted", style: "text-align:center" }, "No games scheduled."));
   else if (!shown.length) pad.append(h("div", { class: "card muted", style: "text-align:center" },
     "None of your teams play " + (scores.offset === 0 ? "today." : scores.offset < 0 ? "yesterday." : "tomorrow.")));
-  const liveN = shown.filter((g) => g.state === "in").length;
-  if (liveN) pad.append(h("p", { class: "note", style: "margin:0 0 8px" }, `${liveN} game${liveN > 1 ? "s" : ""} in progress`));
   shown.forEach((g) => pad.append(GameCard(g, me)));
   pad.append(h("div", { class: "pillwrap" }, SyncPill("Updates every 30 seconds", scores.at),
     h("p", { class: "note" }, "Times are in your time zone.")));
@@ -815,6 +822,44 @@ setInterval(() => {
     el.textContent = el.dataset.prefix ? pillText(el.dataset.prefix, d) : syncText(d);
   });
 }, 30000);
+
+// ---------------------------------------------------------------- pull to refresh
+// Drag down from the top of any screen to reload what it shows.
+(function pullToRefresh() {
+  const el = document.getElementById("ptr");
+  if (!el) return;
+  const PULL = 70;
+  let startY = null, dist = 0, busy = false;
+  const show = (d) => {
+    const t = Math.min(d, PULL * 1.4);
+    el.style.opacity = String(Math.min(1, t / PULL));
+    el.style.transform = `translateY(${t - 50}px) rotate(${t * 4}deg)`;
+  };
+  const reset = () => { el.style.transition = "transform .2s, opacity .2s"; el.style.opacity = "0"; el.style.transform = "translateY(-60px)";
+    setTimeout(() => { el.style.transition = ""; }, 220); };
+  async function refreshView() {
+    const hash = location.hash || "#/";
+    if (hash === "#/scores") await loadScores();
+    else if (hash.startsWith("#/game/")) await loadGame(decodeURIComponent(hash.slice(7)));
+    else { await load(); render(); }
+  }
+  window.addEventListener("touchstart", (e) => {
+    if (busy || window.scrollY > 0 || e.touches.length !== 1) { startY = null; return; }
+    startY = e.touches[0].clientY; dist = 0;
+  }, { passive: true });
+  window.addEventListener("touchmove", (e) => {
+    if (startY == null) return;
+    dist = e.touches[0].clientY - startY;
+    if (dist > 0 && window.scrollY <= 0) show(dist * 0.6); else { dist = 0; reset(); }
+  }, { passive: true });
+  window.addEventListener("touchend", async () => {
+    if (startY == null) return;
+    startY = null;
+    if (dist * 0.6 < PULL) { reset(); return; }
+    busy = true; el.classList.add("spin"); el.style.transform = "translateY(10px)"; el.style.opacity = "1";
+    try { await refreshView(); } finally { busy = false; el.classList.remove("spin"); reset(); }
+  });
+})();
 
 // ---------------------------------------------------------------- router
 function render() {

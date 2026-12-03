@@ -2,11 +2,11 @@
 
 A private web app for a fantasy league where every manager drafts five NBA teams and the standings are their combined regular-season wins. Records update on their own (every 5 minutes during game hours, hourly overnight), so the standings take care of themselves all season.
 
-**Current version:** 1.2.1
+**Current version:** 1.3
 
 ## Features
 
-- **Standings:** managers ranked by total wins, with ties (`T-2`), weekly rank movement arrows, and each manager's five teams and records at a glance. Your own row is highlighted, and the header shows when records were last updated.
+- **Standings:** managers ranked by total wins, with ties (`T-2`), how far each manager is behind first place, weekly rank movement arrows, and each manager's five teams and records at a glance. Your own row is highlighted, the header shows when records were last updated, and you can pull down on any screen to refresh.
 - **Manager pages:** each team's record and its share of the manager's total.
 - **Scores:** yesterday's, today's and tomorrow's games with live scores, refreshing every 30 seconds. Each game shows which managers own each team.
 - **My teams filter:** signed-in managers can switch the Scores tab to only the games involving their own five teams. Their own chip is highlighted on every game.
@@ -95,6 +95,16 @@ Edit `web/config.js` with your Supabase URL and **anon** key (Project Settings â
 - **Releasing an update:** change `version` in `web/config.js`, then commit and deploy. The version shows at the bottom of the Me tab.
 
 ## Changelog
+
+**1.3**
+- New scoreboard-style numbers (Barlow Condensed) for win totals, ranks, scores and page titles.
+- Standings show how far each manager is behind first place, with the leader marked.
+- Locked rosters show as a clean list of each manager's teams and records. The commissioner's edit view keeps the team pickers.
+- The "My teams" filter on the Scores tab is now a small toggle beside the game count.
+- Pull down on any screen to refresh it.
+- Cleaner section headings, without all-caps labels.
+- Fixed team records splitting across two lines on the game page.
+- Larger, easier-to-read records under the standings, and softer team colors on manager pages in light mode.
 
 **1.2.1**
 - Records sync every 5 minutes during game hours (8 AMâ€“1 AM Pacific) and hourly overnight, instead of once an hour. Finished games show up in the standings within minutes, and a missed update fixes itself quickly.
