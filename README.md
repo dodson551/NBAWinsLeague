@@ -1,8 +1,8 @@
 # 🏀 NBA Wins League
 
-A private web app for a fantasy league where every manager drafts five NBA teams and the standings are their combined regular-season wins. Records update on their own every hour, so the standings take care of themselves all season.
+A private web app for a fantasy league where every manager drafts five NBA teams and the standings are their combined regular-season wins. Records update on their own (every 5 minutes during game hours, hourly overnight), so the standings take care of themselves all season.
 
-**Current version:** 1.2
+**Current version:** 1.2.1
 
 ## Features
 
@@ -27,7 +27,7 @@ A private web app for a fantasy league where every manager drafts five NBA teams
 
 - **`web/`** is a static site with no build step: plain HTML, CSS and JavaScript. It's hosted on Cloudflare.
 - **Supabase** stores the league (teams, seasons, managers, rosters, records and weekly snapshots) and handles sign-in and avatar storage. Row-level security means anyone can read the league, but only the commissioner can change rosters, and the roster lock is enforced inside the database.
-- **`sync-records`** (Edge Function) pulls every team's record from ESPN. A scheduled job runs it every hour and saves a weekly rank snapshot each Monday at 2 AM Pacific; the arrows compare against that snapshot.
+- **`sync-records`** (Edge Function) pulls every team's record from ESPN. Scheduled jobs run it every 5 minutes during game hours (8 AM–1 AM Pacific) and hourly overnight, and save a weekly rank snapshot each Monday at 2 AM Pacific; the arrows compare against that snapshot.
 - **`scores`** (Edge Function) is a small cached proxy for ESPN's scoreboard and game summaries, so phones never call ESPN directly.
 
 ## Repository layout
@@ -40,7 +40,7 @@ web/                          the web app (deploy this folder)
 backend/supabase/
   migrations/                 database schema, run in order
   seed.sql                    the 30 teams and the first season's rosters
-  schedule.sql                hourly sync + Monday snapshot jobs
+  schedule.sql                record sync + Monday snapshot jobs
   functions/sync-records/     ESPN records → team_records, weekly snapshots
   functions/scores/           ESPN scoreboard proxy for the Scores tab
 ios/                          original SwiftUI app (personal use; needs a paid Apple account to share)
@@ -67,7 +67,7 @@ supabase functions deploy scores --no-verify-jwt
 
 ### 3. Schedule
 
-Put your `SYNC_SECRET` and project address into `backend/supabase/schedule.sql`, then run it in the SQL Editor. It stores the secret in Supabase Vault and creates the hourly and weekly jobs.
+Put your `SYNC_SECRET` and project address into `backend/supabase/schedule.sql`, then run it in the SQL Editor. It stores the secret in Supabase Vault and creates the record-sync and weekly jobs.
 
 ### 4. Sign-in
 
@@ -96,13 +96,16 @@ Edit `web/config.js` with your Supabase URL and **anon** key (Project Settings �
 
 ## Changelog
 
+**1.2.1**
+- Records sync every 5 minutes during game hours (8 AM–1 AM Pacific) and hourly overnight, instead of once an hour. Finished games show up in the standings within minutes, and a missed update fixes itself quickly.
+
 **1.2**
 - Game pages: tap any game for the score by quarter, game leaders, team stats and full box scores.
 - Upcoming games show season leaders, the season series and the injury report.
 - Live game pages refresh every 30 seconds.
 - "My teams" filter on the Scores tab, with your own manager chip highlighted on every game.
 - Your row is highlighted on the Standings page when you're signed in.
-- The Standings header notes that records update every hour and shows the time since the last update.
+- The Standings header notes how often records update and shows the time since the last update.
 
 **1.1**
 - Scores tab with live games for yesterday, today and tomorrow, showing which managers own each team.

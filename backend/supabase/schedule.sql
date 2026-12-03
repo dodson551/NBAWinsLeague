@@ -9,10 +9,27 @@
 -- Keep the secret in Supabase Vault (encrypted), not inside the job text.
 select vault.create_secret('PASTE-YOUR-SYNC-SECRET', 'sync_secret');
 
--- Every hour at :05, refresh every team's record.
+-- Game hours: every 5 minutes, 16:00-08:59 UTC (8 AM-1 AM Pacific in winter, 9 AM-2 AM in summer).
 select cron.schedule(
-  'sync-records-hourly',
-  '5 * * * *',
+  'sync-records-game-hours',
+  '*/5 16-23,0-8 * * *',
+  $$
+  select net.http_post(
+    url     := 'https://xchiirczbwdkyakwyqwo.supabase.co/functions/v1/sync-records',
+    headers := jsonb_build_object(
+      'Content-Type', 'application/json',
+      'x-sync-secret', (select decrypted_secret from vault.decrypted_secrets where name = 'sync_secret')
+    ),
+    body    := '{}'::jsonb,
+    timeout_milliseconds := 20000
+  );
+  $$
+);
+
+-- Overnight: once an hour, at :05, 09:00-15:59 UTC.
+select cron.schedule(
+  'sync-records-off-hours',
+  '5 9-15 * * *',
   $$
   select net.http_post(
     url     := 'https://xchiirczbwdkyakwyqwo.supabase.co/functions/v1/sync-records',
@@ -46,4 +63,4 @@ select cron.schedule(
 
 -- Check it worked:   select jobname, schedule, active from cron.job;
 -- See recent runs:   select status, return_message, start_time from cron.job_run_details order by start_time desc limit 5;
--- Remove a job:      select cron.unschedule('sync-records-hourly');
+-- Remove a job:      select cron.unschedule('sync-records-game-hours');

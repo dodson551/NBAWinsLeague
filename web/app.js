@@ -807,7 +807,7 @@ function SyncPill(prefix, when) {
     h("span", { class: "since", "data-ts": when ? String(when) : "", "data-prefix": prefix }, pillText(prefix, when ? new Date(when) : null)));
 }
 function pillText(prefix, d) { return prefix + (d ? " · Last update " + shortAgo(d) : ""); }
-function syncText(d) { return "Updates every hour" + (d ? " · Last update " + shortAgo(d) : ""); }
+function syncText(d) { return "Every 5 min during games" + (d ? " · Updated " + shortAgo(d) : ""); }
 setInterval(() => {
   document.querySelectorAll(".since[data-ts]").forEach((el) => {
     if (!el.dataset.ts) return;
