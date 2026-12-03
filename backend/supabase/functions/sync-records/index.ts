@@ -1,6 +1,7 @@
 // Supabase Edge Function: sync-records
 //
-// Pulls NBA regular-season records from ESPN's public standings feed, saves them
+// Pulls NBA regular-season records (plus seed, games back, streak and last 10)
+// from ESPN's public standings feed, saves them
 // for the current season, and (when asked) saves the weekly rank snapshot that
 // drives the up/down arrows in the app.
 //
@@ -72,10 +73,25 @@ function overallRecord(entry: any): { wins: number; losses: number } | null {
   return null;
 }
 
+// Text stats such as streak ("W3") and last ten games ("7-3").
+function statText(entry: any, names: string[]): string | null {
+  for (const stat of entry.stats ?? []) {
+    if (names.includes(stat.name) || names.includes(stat.type)) {
+      const v = String(stat.displayValue ?? stat.summary ?? "").trim();
+      if (v) return v;
+    }
+  }
+  return null;
+}
+
 type TeamRow = { abbr: string; name: string; espn_abbr: string | null };
+type RecordRow = {
+  team_abbr: string; wins: number; losses: number;
+  seed: number | null; games_back: number | null; streak: string | null; last_ten: string | null;
+};
 
 function parseStandings(feed: any, teams: TeamRow[]) {
-  const found = new Map<string, { team_abbr: string; wins: number; losses: number }>();
+  const found = new Map<string, RecordRow>();
   const unmatched: string[] = [];
 
   for (const entry of collectEntries(feed)) {
@@ -104,7 +120,20 @@ function parseStandings(feed: any, teams: TeamRow[]) {
       unmatched.push(`${team.abbr} (no record found)`);
       continue;
     }
-    found.set(team.abbr, { team_abbr: team.abbr, wins, losses });
+    // Extra stats for the NBA tab. Optional: a missing one never blocks saving records.
+    const gbText = statText(entry, ["gamesBehind"]);
+    const gb = gbText === "-" ? 0 : statNumber(entry, ["gamesBehind"]);
+    const streak = statText(entry, ["streak"]);
+    const lastTen = statText(entry, ["Last Ten Games", "lasttengames", "lastTenGames"]);
+    found.set(team.abbr, {
+      team_abbr: team.abbr,
+      wins,
+      losses,
+      seed: statNumber(entry, ["playoffSeed"]),
+      games_back: gb,
+      streak: streak && /^[WL]\d+$/.test(streak) ? streak : null,
+      last_ten: lastTen && /^\d+-\d+$/.test(lastTen) ? lastTen : null,
+    });
   }
 
   return { records: [...found.values()], unmatched };

@@ -2,12 +2,13 @@
 
 A private web app for a fantasy league where every manager drafts five NBA teams and the standings are their combined regular-season wins. Records update on their own (every 5 minutes during game hours, hourly overnight), so the standings take care of themselves all season.
 
-**Current version:** 1.3
+**Current version:** 1.4
 
 ## Features
 
 - **Standings:** managers ranked by total wins, with ties (`T-2`), how far each manager is behind first place, weekly rank movement arrows, and each manager's five teams and records at a glance. Your own row is highlighted, the header shows when records were last updated, and you can pull down on any screen to refresh.
-- **Manager pages:** each team's record and its share of the manager's total.
+- **Manager pages:** each team's record, its share of the manager's total, and its projected wins over a full season.
+- **Projected standings:** switch Standings from **Wins** to **Projected** to rank managers by where their teams are on pace to finish over 82 games. Useful when teams have played different numbers of games.
 - **Scores:** yesterday's, today's and tomorrow's games with live scores, refreshing every 30 seconds. Each game shows which managers own each team.
 - **My teams filter:** signed-in managers can switch the Scores tab to only the games involving their own five teams. Their own chip is highlighted on every game.
 - **Game pages:** tap a game for the score by quarter, game leaders, team stats and full box scores. Upcoming games show season leaders, the season series and the injury report.
@@ -15,7 +16,8 @@ A private web app for a fantasy league where every manager drafts five NBA teams
 - **Accounts:** sign in with an emailed link (or a code, or a password). The commissioner links each friend's email to their manager.
 - **Avatars:** each manager uploads their own photo.
 - **Light, dark or system appearance,** saved to your account.
-- **Commissioner tools:** lock and unlock rosters, pick teams, add managers, manage invites, and start a new season.
+- **NBA tab:** East and West standings with seeds, games back, and which managers own each team. Play-in and lottery lines, 🔥 and 🧊 for hot and cold teams, an optional row of last 10, streak and projected wins, and a strip of today's games.
+- **Commissioner tools** (on the Me tab, visible only to the commissioner): lock and unlock rosters, pick teams, add managers, manage invites, and start a new season.
 - **Installable:** add it to your iPhone or Android Home Screen and it opens full screen like an app.
 
 ## How it works
@@ -90,11 +92,19 @@ Edit `web/config.js` with your Supabase URL and **anon** key (Project Settings �
 
 ## Running the league
 
-- **Inviting friends:** open the Rosters tab › *Who can sign in* and add each friend's email next to their manager. They open the site, go to the Me tab, and sign in with that email.
-- **New season:** open the Rosters tab › *Start a new season* and enter a name and the ending year (`2027-28` → `2028`). Managers, accounts and avatars carry over. Rosters start empty and unlocked; fill them in, then tap **Lock rosters**.
+- **Inviting friends:** open Me › Commissioner › *Who can sign in* and add each friend's email next to their manager. They open the site, go to the Me tab, and sign in with that email.
+- **New season:** open Me › Commissioner › *Start a new season* and enter a name and the ending year (`2027-28` → `2028`). Managers, accounts and avatars carry over. Rosters start empty and unlocked; fill them in under Me › Commissioner › *Rosters*, then tap **Lock rosters**.
 - **Releasing an update:** change `version` in `web/config.js`, then commit and deploy. The version shows at the bottom of the Me tab.
 
 ## Changelog
+
+**1.4**
+- New **NBA** tab in place of Rosters: East and West standings with seeds, games back and the managers who own each team, play-in and lottery lines, 🔥 and 🧊 for hot and cold teams (8+ or 2 or fewer wins in the last 10), an optional *More stats* row with last 10, streak and projected wins, and a strip of today's games. Live games show their clock and open the game page.
+- Commissioner tools moved to a **Commissioner** section on the Me tab that only the commissioner sees: rosters and the roster lock, invites, and starting a new season.
+- New **Wins / Projected** switch on Standings. Projected ranks managers by their teams' combined 82-game pace (wins ÷ games played × 82), so teams that have played different numbers of games compare fairly. In Projected mode, the numbers under each team show that team's projected wins. Your choice is remembered.
+- Manager pages show each team's projected wins and the manager's projected season total.
+- Fixed the bottom tab bar sometimes getting stuck in the middle of the screen after rotating the phone or switching screens on dual-screen and foldable phones.
+- Behind the scenes: each team now has a conference, and the record sync also saves seed, games back, streak and last 10 (same single ESPN request).
 
 **1.3**
 - New scoreboard-style numbers (Barlow Condensed) for win totals, ranks, scores and page titles.
