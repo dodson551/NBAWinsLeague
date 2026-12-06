@@ -107,19 +107,40 @@ function paceExact(abbr) {
   const gp = r ? r.wins + r.losses : 0;
   return gp ? (r.wins / gp) * SEASON_GAMES : null;
 }
-const paceOf = (abbr) => { const p = paceExact(abbr); return p == null ? null : Math.round(p); };
-const paceTotalOf = (m) => Math.round(m.teams.reduce((s, a) => s + (paceExact(a) ?? 0), 0));
-let standMode = lsGet("league.standMode") === "pace" ? "pace" : "wins";
+// Projected: real wins so far, plus the games left at a blended win rate.
+// The blend starts at Vegas's preseason rate and shifts toward the team's actual rate as games pile up:
+// the line counts as VEGAS_WEIGHT games of evidence (after 20 games it's 50/50).
+const VEGAS_WEIGHT = 20;
+function projExact(abbr) {
+  const r = abbr && state.records[abbr], line = abbr && state.lines?.[abbr];
+  if (!r) return null;
+  const gp = r.wins + r.losses;
+  if (line == null) return paceExact(abbr);
+  const rate = (r.wins + (line / SEASON_GAMES) * VEGAS_WEIGHT) / (gp + VEGAS_WEIGHT);
+  return r.wins + rate * Math.max(0, SEASON_GAMES - gp);
+}
+// vs Vegas: actual wins minus what the preseason line expected by now.
+function vegasExact(abbr) {
+  const r = abbr && state.records[abbr], line = abbr && state.lines?.[abbr];
+  if (!r || line == null) return null;
+  return r.wins - (line / SEASON_GAMES) * (r.wins + r.losses);
+}
+const paceOf = (abbr) => { const p = projExact(abbr); return p == null ? null : Math.round(p); };
+const paceTotalOf = (m) => Math.round(m.teams.reduce((s, a) => s + (projExact(a) ?? 0), 0));
+const vegasTotalOf = (m) => Math.round(m.teams.reduce((s, a) => s + (vegasExact(a) ?? 0), 0) * 10) / 10;
+const signed = (n) => (n > 0 ? "+" : n < 0 ? "−" : "") + Math.abs(n).toFixed(1);
+const signClass = (n) => (n > 0.05 ? "up" : n < -0.05 ? "down" : "");
+let standMode = ["pace", "vegas"].includes(lsGet("league.standMode")) ? lsGet("league.standMode") : "wins";
 
 function standings(mode = "wins") {
-  const totals = state.managers.map((m) => ({ m, total: mode === "pace" ? paceTotalOf(m) : totalOf(m) }));
+  const totals = state.managers.map((m) => ({ m, total: mode === "pace" ? paceTotalOf(m) : mode === "vegas" ? vegasTotalOf(m) : totalOf(m) }));
   return totals.map((x, i) => ({ ...x, i }))
     .sort((a, b) => b.total - a.total || a.i - b.i)
     .map(({ m, total }) => {
       const rank = 1 + totals.filter((o) => o.total > total).length;
       const tied = totals.filter((o) => o.total === total).length > 1;
-      const p = mode === "pace" ? null : state.prev[m.id];
-      return { manager: m, total, rank, tied, delta: mode === "pace" ? undefined : (p == null ? null : p - rank),
+      const p = mode !== "wins" ? null : state.prev[m.id];
+      return { manager: m, total, rank, tied, delta: mode !== "wins" ? undefined : (p == null ? null : p - rank),
                label: (tied ? "T-" : "") + rank };
     });
 }
@@ -150,6 +171,15 @@ async function load() {
       rest(`weekly_snapshots?season_id=${sid}&select=week,manager_id,rank&order=week.desc&limit=60`),
       rest("profiles?select=manager_name,avatar_url,user_id")
     ]);
+    // Vegas lines and day-by-day history (optional: the app works without them).
+    try {
+      const [lines, daily] = await Promise.all([
+        rest(`team_lines?season_id=${sid}&select=team_abbr,win_total`),
+        rest(`team_daily?season_id=${sid}&select=day,team_abbr,wins,games&order=day.asc`)
+      ]);
+      state.lines = Object.fromEntries(lines.map((l) => [l.team_abbr, Number(l.win_total)]));
+      state.daily = daily;
+    } catch { state.lines = {}; state.daily = []; }
     state.season = season;
     state.teams = Object.fromEntries(teams.map((t) => [t.abbr, t]));
     state.managers = managers.map((m) => {
@@ -242,27 +272,37 @@ function StandingsView() {
     return root;
   }
   const me = myManager();
-  const pace = standMode === "pace";
+  const pace = standMode === "pace", vegas = standMode === "vegas";
   const rows = standings(standMode);
   const leadTotal = rows[0]?.total ?? 0;
-  root.append(h("div", { class: "modebar pad" },
-    h("div", { class: "seg two small mode", role: "radiogroup", "aria-label": "Rank by" },
-      [["wins", "Wins"], ["pace", "Projected"]].map(([k, label]) =>
+  root.append(h("div", { class: "modebar three pad" },
+    h("div", { class: "seg three small mode", role: "radiogroup", "aria-label": "Rank by" },
+      [["wins", "Wins"], ["pace", "Projected"], ["vegas", "vs Vegas"]].map(([k, label]) =>
         h("button", { role: "radio", "aria-checked": String(standMode === k), class: standMode === k ? "on" : "",
-          onclick: () => { standMode = k; lsSet("league.standMode", k === "pace" ? "pace" : null); render(); } }, h("b", {}, label)))),
-    h("span", { class: "note" }, pace ? "Full 82-game season" : "Wins so far this season")));
+          onclick: () => { standMode = k; lsSet("league.standMode", k === "wins" ? null : k); render(); } }, h("b", {}, label)))),
+    h("span", { class: "note" }, vegas ? "Wins above or below the preseason Vegas lines so far"
+      : pace ? "Wins so far, then form blended with Vegas lines" : "Wins so far this season")));
+  if (vegas && !Object.keys(state.lines || {}).length) {
+    root.append(h("div", { class: "pad" }, h("div", { class: "card muted", style: "text-align:center" },
+      "Vegas lines haven't been entered for this season yet.")));
+    return root;
+  }
   for (const r of rows) {
     const mine = !!me && r.manager.id === me.id;
-    root.append(h("a", { class: "row" + (mine ? " me" : ""), href: "#/m/" + r.manager.id, "aria-label": `${r.manager.name}${mine ? " (you)" : ""}, rank ${r.label}, ${r.total} ${pace ? "projected wins" : "wins"}` },
+    root.append(h("a", { class: "row" + (mine ? " me" : ""), href: "#/m/" + r.manager.id, "aria-label": `${r.manager.name}${mine ? " (you)" : ""}, rank ${r.label}, ${vegas ? signed(r.total) + " versus Vegas" : r.total + (pace ? " projected wins" : " wins")}` },
       h("div", { class: "rank" }, h("b", {}, r.label), Delta(r.delta)),
       Avatar(r.manager.name, r.manager.color, 44),
       h("div", { class: "who" },
         h("div", { class: "name" }, r.manager.name, mine ? h("span", { class: "you" }, "You") : null),
         h("div", { class: "chips" }, r.manager.teams.map((a) =>
           h("div", { class: "chip" }, Badge(a && state.teams[a], a || "", { hgt: 30, stripe: 3, fs: 10 }),
-            h("div", { class: "rec num" }, pace ? (paceOf(a) ?? "–") : recText(a)))))),
-      h("div", { class: "winsbox" }, h("div", { class: "wins num" }, r.total),
-        h("div", { class: "gap" + (r.total === leadTotal ? " lead" : "") }, r.total === leadTotal ? "Leader" : `${leadTotal - r.total} back`))));
+            vegas ? h("div", { class: "rec num " + signClass(vegasExact(a) ?? 0) }, vegasExact(a) == null ? "–" : signed(vegasExact(a)))
+                  : h("div", { class: "rec num" }, pace ? (paceOf(a) ?? "–") : recText(a)))))),
+      vegas
+        ? h("div", { class: "winsbox" }, h("div", { class: "wins num " + signClass(r.total) }, signed(r.total)),
+            h("div", { class: "gap" }, `${totalOf(r.manager)} wins`))
+        : h("div", { class: "winsbox" }, h("div", { class: "wins num" }, r.total),
+            h("div", { class: "gap" + (r.total === leadTotal ? " lead" : "") }, r.total === leadTotal ? "Leader" : `${leadTotal - r.total} back`))));
   }
   root.append(h("p", { class: "note pad", style: "text-align:center;margin-top:16px" },
     h("button", { class: "btn link", onclick: async () => { await load(); render(); toast("Updated"); } }, "Refresh")));
@@ -279,7 +319,9 @@ function ManagerView(id) {
     Avatar(row.manager.name, row.manager.color, 64),
     h("div", { style: "min-width:0" }, h("h2", {}, row.manager.name),
       h("div", { class: "note" }, `Rank ${row.label} of ${rows.length}` + (behind > 0 ? ` · ${behind} behind the lead` : " · League leader")),
-      h("div", { class: "note" }, `Projected to finish with ${paceTotalOf(row.manager)} wins`)),
+      h("div", { class: "note" }, `Projected to finish with ${paceTotalOf(row.manager)} wins`),
+      Object.keys(state.lines || {}).length ? h("div", { class: "note" },
+        h("b", { class: signClass(vegasTotalOf(row.manager)) }, signed(vegasTotalOf(row.manager))), " vs Vegas") : null),
     h("div", { class: "big" }, h("b", { class: "num" }, row.total), h("small", {}, "wins"))));
   row.manager.teams.forEach((abbr, i) => {
     const team = abbr && state.teams[abbr];
@@ -291,9 +333,81 @@ function ManagerView(id) {
         h("div", { class: "top" }, h("span", { class: "tn" }, team ? team.name : "No team picked"),
           h("span", { class: "rec num" }, abbr && state.records[abbr] ? recText(abbr) : "0-0")),
         h("div", { class: "bar" }, h("i", { style: `width:${Math.round(share * 100)}%;background:${team ? team.primary_color : "var(--accent)"}` })),
-        h("small", {}, `${Math.round(share * 100)}% of total`, paceOf(abbr) != null ? h("span", { class: "pace" }, ` · ${paceOf(abbr)} projected wins`) : null))));
+        h("small", {}, `${Math.round(share * 100)}% of total`,
+          state.lines?.[abbr] != null ? ` · line ${state.lines[abbr]}` : "",
+          vegasExact(abbr) != null ? h("span", { class: "vv " + signClass(vegasExact(abbr)) }, ` · ${signed(vegasExact(abbr))} vs Vegas`) : null))));
   });
+  root.append(VegasChart(row.manager));
   return root;
+}
+
+
+// ---- "Season vs Vegas" chart: bars = actual wins by day, dashed line = what Vegas expected.
+let chartTeam = null;
+function seriesFor(abbrs) {
+  const byDay = new Map();
+  for (const r of state.daily || []) {
+    if (!abbrs.includes(r.team_abbr)) continue;
+    if (!byDay.has(r.day)) byDay.set(r.day, new Map());
+    byDay.get(r.day).set(r.team_abbr, r);
+  }
+  const days = [...byDay.keys()].sort();
+  const last = new Map();
+  return days.map((day) => {
+    for (const [a, r] of byDay.get(day)) last.set(a, r);
+    let actual = 0, expected = 0;
+    for (const a of abbrs) {
+      const r = last.get(a); if (!r) continue;
+      actual += r.wins;                                        // a team on the roster twice appears twice in abbrs
+      expected += ((state.lines?.[a] ?? 0) / SEASON_GAMES) * r.games;
+    }
+    return { day, actual, expected };
+  });
+}
+function VegasChart(m) {
+  if (!(state.daily || []).length || !Object.keys(state.lines || {}).length) return h("div");
+  const teams = m.teams.filter(Boolean);
+  if (chartTeam && !teams.includes(chartTeam)) chartTeam = null;
+  const picked = chartTeam ? [chartTeam] : teams;
+  const series = seriesFor(picked);
+  if (!series.length) return h("div");
+  const W = 340, H = 170, padL = 30, padB = 20, padT = 8;
+  const diffs = series.map((p) => p.actual - p.expected);
+  const span = Math.max(2, ...diffs.map(Math.abs));
+  const step = span > 20 ? 10 : span > 8 ? 5 : span > 4 ? 2 : 1;
+  const top = Math.ceil(span / step) * step;
+  const x = (i) => padL + (i + 0.5) * ((W - padL) / series.length);
+  const y = (v) => padT + (H - padT - padB) * (top - v) / (2 * top);
+  const bw = Math.max(2, ((W - padL) / series.length) * 0.7);
+  const NS = "http://www.w3.org/2000/svg";
+  const el = (tag, attrs) => { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, class: "vchart", role: "img",
+    "aria-label": `Wins above or below Vegas over the season, ${signed(diffs.at(-1))} now` });
+  for (let v = -top; v <= top; v += step) {
+    if (v !== 0) svg.append(el("line", { x1: padL, x2: W, y1: y(v), y2: y(v), class: "grid" }));
+    const t = el("text", { x: padL - 5, y: y(v) + 3, class: "axis", "text-anchor": "end" }); t.textContent = v > 0 ? "+" + v : v; svg.append(t);
+  }
+  diffs.forEach((d, i) => svg.append(el("rect", { x: x(i) - bw / 2, y: d >= 0 ? y(d) : y(0), width: bw, height: Math.abs(y(d) - y(0)), rx: 1.5,
+    class: d >= 0 ? "vbar up" : "vbar down" })));
+  svg.append(el("line", { x1: padL, x2: W, y1: y(0), y2: y(0), class: "expect" }));
+  const fmt = (d) => new Date(d + "T12:00:00").toLocaleDateString([], { month: "short", day: "numeric" });
+  [0, Math.floor((series.length - 1) / 2), series.length - 1].forEach((i, k) => {
+    const t = el("text", { x: x(i), y: H - 5, class: "axis", "text-anchor": k === 0 ? "start" : k === 2 ? "end" : "middle" });
+    t.textContent = fmt(series[i].day); svg.append(t);
+  });
+  const now = series.at(-1), diff = now.actual - now.expected;
+  const pick = (abbr, label) => h("button", { class: "chiptoggle" + ((chartTeam || null) === abbr ? " on" : ""), onclick: () => { chartTeam = abbr; render(); } }, label);
+  return h("section", { class: "gsec pad", style: "margin-top:18px" },
+    h("h2", {}, "Season vs Vegas"),
+    h("div", { class: "vcard" },
+      h("div", { class: "vhead" },
+        h("div", {}, h("b", { class: "vbig num " + signClass(diff) }, signed(diff)),
+          h("div", { class: "note" }, `${Math.round(now.actual)} wins vs ${now.expected.toFixed(1)} expected by now`)),
+      ),
+      svg,
+      h("div", { class: "vlegend" }, h("span", {}, h("i", { class: "sw up" }), "Ahead of Vegas"), h("span", {}, h("i", { class: "sw down" }), "Behind"),
+        h("span", {}, h("i", { class: "sw line" }), "Right on Vegas's pace"))),
+    h("div", { class: "vpick" }, pick(null, "All five"), [...new Set(teams)].map((a) => pick(a, a))));
 }
 
 // ---- rosters
@@ -371,6 +485,40 @@ function RostersView() {
 function InvitesView() {
   const root = h("div", {}, backToMe(), h("div", { class: "pagehead", style: "padding-top:0" }, h("h1", {}, "Who can sign in")));
   root.append(h("div", { class: "pad", style: "margin-top:10px" }, InvitesCard()));
+  return root;
+}
+function LinesView() {
+  const root = h("div", {}, backToMe(), h("div", { class: "pagehead", style: "padding-top:0" }, h("h1", {}, "Vegas lines")));
+  const pad = h("div", { class: "pad", style: "margin-top:6px" });
+  root.append(pad);
+  pad.append(h("p", { class: "note", style: "margin:0 0 12px" },
+    `Each team's preseason over/under win total for ${state.season?.name || "this season"}. Enter them once before opening night. They drive Projected and vs Vegas.`));
+  const inputs = {};
+  for (const conf of ["East", "West"]) {
+    const card = h("div", { class: "card" }, h("h3", {}, conf));
+    Object.values(state.teams).filter((t) => t.conference === conf).sort((a, b) => a.name.localeCompare(b.name)).forEach((t) => {
+      const inp = h("input", { type: "number", inputmode: "decimal", step: "0.5", min: "0", max: "82", value: state.lines?.[t.abbr] ?? "",
+        placeholder: "–", "aria-label": `${t.name} win total`, class: "lineinput" });
+      inputs[t.abbr] = inp;
+      card.append(h("label", { class: "lineitem" }, Badge(t, t.abbr, { w: 34, hgt: 30, stripe: 3, fs: 10 }), h("span", { class: "rname" }, t.name), inp));
+    });
+    pad.append(card);
+  }
+  pad.append(h("button", { class: "btn", style: "width:100%", onclick: async (e) => {
+    const rows = [];
+    for (const [abbr, inp] of Object.entries(inputs)) {
+      if (inp.value === "") continue;
+      const v = Number(inp.value);
+      if (!Number.isFinite(v) || v < 0 || v > 82) return toast(`${state.teams[abbr].name}: enter a number from 0 to 82.`, true);
+      rows.push({ season_id: state.season.id, team_abbr: abbr, win_total: v, source: "Entered by commissioner", updated_at: new Date().toISOString() });
+    }
+    if (!rows.length) return toast("Enter at least one line.", true);
+    e.target.disabled = true;
+    try {
+      await rest("team_lines?on_conflict=season_id,team_abbr", { method: "POST", body: rows, headers: { Prefer: "resolution=merge-duplicates,return=minimal" } });
+      await load(); render(); toast(`Saved ${rows.length} lines.`);
+    } catch (err) { toast(err.message, true); e.target.disabled = false; }
+  } }, "Save lines"));
   return root;
 }
 function SeasonView() {
@@ -798,6 +946,7 @@ function MeView() {
       h("div", { class: "chead" }, h("h3", { style: "margin:0" }, "Commissioner"), h("span", { class: "pill on" }, "Only you see this")),
       link("#/admin/rosters", "Rosters", locked ? "Locked · unlock to edit teams or add managers" : "Unlocked · editing is open"),
       link("#/admin/invites", "Who can sign in", `${state.profiles.filter((p) => p.user_id).length} of ${state.managers.length} managers linked`),
+      link("#/admin/lines", "Vegas lines", `${Object.keys(state.lines || {}).length} of ${Object.keys(state.teams).length} teams entered`),
       link("#/admin/season", "Start a new season", state.season ? `Current season: ${state.season.name}` : "")));
   }
   pad.append(AppearanceCard());
@@ -1032,6 +1181,7 @@ function render() {
   else if (hash === "#/admin/rosters" || hash === "#/rosters") { tab = "me"; view = state.isCommish ? RostersView() : MeView(); }
   else if (hash === "#/admin/invites") { tab = "me"; view = state.isCommish ? InvitesView() : MeView(); }
   else if (hash === "#/admin/season") { tab = "me"; view = state.isCommish ? SeasonView() : MeView(); }
+  else if (hash === "#/admin/lines") { tab = "me"; view = state.isCommish ? LinesView() : MeView(); }
   else if (hash === "#/me") { tab = "me"; view = MeView(); }
   else view = StandingsView();
   if (tab !== "scores" || hash.startsWith("#/game/")) stopScoresPolling();

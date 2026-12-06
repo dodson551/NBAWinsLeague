@@ -351,3 +351,31 @@ a.nrow:active { background: var(--raised); }
 .clink .chev { font-size: 22px; color: var(--muted); }
 .form { font-size: 13px; line-height: 1; }
 .legend { text-align: center; margin: 12px 0 0; white-space: pre; }
+
+/* ---- vs Vegas ---- */
+.modebar.three { flex-direction: column; align-items: stretch; gap: 6px; }
+.seg.three { grid-template-columns: repeat(3, 1fr); width: 100%; margin: 0; padding: 3px; }
+.seg.three button { padding: 6px 4px; }
+.up { color: var(--up); } .down { color: var(--down); }
+.wins.up, .wins.down { font-size: 34px; }
+.vcard { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 12px 12px 10px; }
+.vbig { font-family: var(--score); font-weight: 700; font-size: 40px; line-height: 1; display: block; }
+.vchart { width: 100%; height: auto; display: block; margin-top: 8px; }
+.vchart .grid { stroke: var(--line); stroke-width: 1; }
+.vchart .axis { fill: var(--muted); font-size: 9px; font-family: inherit; }
+.vchart .vbar.up { fill: var(--up); opacity: .75; }
+.vchart .vbar.down { fill: var(--down); opacity: .75; }
+.vchart .expect { fill: none; stroke: var(--text); stroke-width: 1.6; stroke-dasharray: 4 3; opacity: .85; }
+.vlegend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); margin-top: 6px; flex-wrap: wrap; }
+.vlegend span { display: inline-flex; align-items: center; gap: 5px; }
+.sw { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+.sw.up { background: var(--up); } .sw.down { background: var(--down); }
+.sw.line { height: 0; width: 14px; border-top: 2px dashed var(--text); border-radius: 0; }
+.vpick { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+.vpick .chiptoggle { min-height: 30px; padding: 4px 12px; font-size: 12px; }
+.trow small .vv { font-weight: 600; }
+
+/* Vegas lines editor */
+.lineitem { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line); }
+.lineitem:nth-of-type(1) { border-top: 0; }
+.lineinput { width: 76px !important; flex: none; text-align: right; font-family: var(--score); font-weight: 700; font-size: 18px !important; }

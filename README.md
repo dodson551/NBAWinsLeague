@@ -2,13 +2,15 @@
 
 A private web app for a fantasy league where every manager drafts five NBA teams and the standings are their combined regular-season wins. Records update on their own (every 5 minutes during game hours, hourly overnight), so the standings take care of themselves all season.
 
-**Current version:** 1.4
+**Current version:** 1.5
 
 ## Features
 
 - **Standings:** managers ranked by total wins, with ties (`T-2`), how far each manager is behind first place, weekly rank movement arrows, and each manager's five teams and records at a glance. Your own row is highlighted, the header shows when records were last updated, and you can pull down on any screen to refresh.
-- **Manager pages:** each team's record, its share of the manager's total, and its projected wins over a full season.
-- **Projected standings:** switch Standings from **Wins** to **Projected** to rank managers by where their teams are on pace to finish over 82 games. Useful when teams have played different numbers of games.
+- **Manager pages:** each team's record, its share of the manager's total, its preseason Vegas line and how far ahead of or behind it the team is, plus a **Season vs Vegas** chart for the manager and for each team.
+- **Three ways to rank:** switch Standings between **Wins**, **Projected** and **vs Vegas**.
+  - **Projected** is real wins so far, plus the games left at a blend of each team's actual win rate and its preseason Vegas rate. The Vegas line counts as 20 games of evidence, so early in the season it leans on Vegas and later on the team's own results.
+  - **vs Vegas** is how many wins each manager is ahead of or behind what the preseason lines expected by now (wins − line ÷ 82 × games played).
 - **Scores:** yesterday's, today's and tomorrow's games with live scores, refreshing every 30 seconds. Each game shows which managers own each team.
 - **My teams filter:** signed-in managers can switch the Scores tab to only the games involving their own five teams. Their own chip is highlighted on every game.
 - **Game pages:** tap a game for the score by quarter, game leaders, team stats and full box scores. Upcoming games show season leaders, the season series and the injury report.
@@ -17,7 +19,7 @@ A private web app for a fantasy league where every manager drafts five NBA teams
 - **Avatars:** each manager uploads their own photo.
 - **Light, dark or system appearance,** saved to your account.
 - **NBA tab:** East and West standings with seeds, games back, and which managers own each team. Play-in and lottery lines, 🔥 and 🧊 for hot and cold teams, an optional row of last 10, streak and projected wins, and a strip of today's games.
-- **Commissioner tools** (on the Me tab, visible only to the commissioner): lock and unlock rosters, pick teams, add managers, manage invites, and start a new season.
+- **Commissioner tools** (on the Me tab, visible only to the commissioner): lock and unlock rosters, pick teams, add managers, manage invites, enter each season's Vegas lines, and start a new season.
 - **Installable:** add it to your iPhone or Android Home Screen and it opens full screen like an app.
 
 ## How it works
@@ -93,10 +95,18 @@ Edit `web/config.js` with your Supabase URL and **anon** key (Project Settings �
 ## Running the league
 
 - **Inviting friends:** open Me › Commissioner › *Who can sign in* and add each friend's email next to their manager. They open the site, go to the Me tab, and sign in with that email.
+- **Vegas lines:** before each season, enter every team's preseason over/under in Me › Commissioner › *Vegas lines*. Projected and vs Vegas use them.
 - **New season:** open Me › Commissioner › *Start a new season* and enter a name and the ending year (`2027-28` → `2028`). Managers, accounts and avatars carry over. Rosters start empty and unlocked; fill them in under Me › Commissioner › *Rosters*, then tap **Lock rosters**.
 - **Releasing an update:** change `version` in `web/config.js`, then commit and deploy. The version shows at the bottom of the Me tab.
 
 ## Changelog
+
+**1.5**
+- **vs Vegas.** A third Standings view ranks managers by how far ahead of or behind the preseason Vegas lines their teams are, in green or red, with each team's own +/− under its logo.
+- **Smarter Projected.** Projected now keeps real wins and projects the rest of the season from a blend of each team's form and its Vegas line, so a hot start no longer means a 70-win projection, and teams that keep beating their line still get credit.
+- **Season vs Vegas chart** on every manager page: the gap above or below Vegas day by day since opening night, for the whole roster or one team at a time.
+- **Vegas lines** page in the Commissioner section for entering each team's preseason over/under. 2026-27 starts with DraftKings' lines from Oct 15, 2026.
+- Behind the scenes: new `team_lines` and `team_daily` tables. The sync now saves each team's record every day, and its history was backfilled from ESPN back to opening night.
 
 **1.4**
 - New **NBA** tab in place of Rosters: East and West standings with seeds, games back and the managers who own each team, play-in and lottery lines, 🔥 and 🧊 for hot and cold teams (8+ or 2 or fewer wins in the last 10), an optional *More stats* row with last 10, streak and projected wins, and a strip of today's games. Live games show their clock and open the game page.

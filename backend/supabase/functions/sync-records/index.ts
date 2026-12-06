@@ -8,6 +8,9 @@
 //   POST .../sync-records              sync records
 //   POST .../sync-records?snapshot=1   sync records, then save this week's snapshot
 //   POST .../sync-records?dry=1        parse the feed and return it without saving
+//   POST .../sync-records?history=1    also rebuild the day-by-day history from every team's schedule
+//
+// Every run also saves today's record for each team in team_daily (dates in US Pacific time).
 //
 // Every call needs the header  x-sync-secret: <SYNC_SECRET>.
 // ESPN's feed is unofficial and can change without notice. Use ?dry=1 to check it.
@@ -139,6 +142,52 @@ function parseStandings(feed: any, teams: TeamRow[]) {
   return { records: [...found.values()], unmatched };
 }
 
+// ---- day-by-day history ---------------------------------------------------
+
+// A date in US Pacific time, as YYYY-MM-DD.
+function pacificDay(d: Date): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles" }).format(d);
+}
+
+type DailyRow = { season_id: string; team_abbr: string; day: string; wins: number; games: number };
+
+// Rebuilds each team's record after every game this season from ESPN's team schedules.
+async function backfillHistory(seasonId: string, espnSeason: number, teams: TeamRow[]): Promise<number> {
+  const rows: DailyRow[] = [];
+  const queue = [...teams];
+  async function worker() {
+    for (let t = queue.shift(); t; t = queue.shift()) {
+      const slug = (t.espn_abbr ?? t.abbr).toLowerCase();
+      const url = `https://site.api.espn.com/apis/site/v2/sports/basketball/nba/teams/${slug}/schedule?season=${espnSeason}&seasontype=2`;
+      const res = await fetch(url, { headers: { "User-Agent": "win-total-league/1.0" } });
+      if (!res.ok) throw new Error(`ESPN schedule for ${t.abbr} responded with ${res.status}`);
+      const feed = await res.json();
+      const games = (feed.events ?? [])
+        .filter((e: any) => e?.competitions?.[0]?.status?.type?.completed)
+        .sort((a: any, b: any) => Date.parse(a.date) - Date.parse(b.date));
+      const espnAbbr = String(feed.team?.abbreviation ?? slug).toUpperCase();
+      let wins = 0, played = 0;
+      const byDay = new Map<string, DailyRow>();
+      for (const e of games) {
+        const me = (e.competitions[0].competitors ?? []).find((c: any) =>
+          String(c.team?.abbreviation ?? "").toUpperCase() === espnAbbr);
+        if (!me) continue;
+        played += 1;
+        if (me.winner === true) wins += 1;
+        const day = pacificDay(new Date(e.date));
+        byDay.set(day, { season_id: seasonId, team_abbr: t.abbr, day, wins, games: played });
+      }
+      rows.push(...byDay.values());
+    }
+  }
+  await Promise.all(Array.from({ length: 6 }, worker));
+  for (let i = 0; i < rows.length; i += 500) {
+    const { error } = await supabase.from("team_daily").upsert(rows.slice(i, i + 500), { onConflict: "season_id,team_abbr,day" });
+    if (error) throw error;
+  }
+  return rows.length;
+}
+
 // ---- weekly snapshot ------------------------------------------------------
 
 async function writeSnapshot(seasonId: string): Promise<number> {
@@ -198,6 +247,7 @@ Deno.serve(async (req) => {
   const params = new URL(req.url).searchParams;
   const dry = params.get("dry") === "1";
   const snapshot = params.get("snapshot") === "1";
+  const history = params.get("history") === "1";
 
   try {
     const { data: season, error: sErr } = await supabase
@@ -232,10 +282,21 @@ Deno.serve(async (req) => {
     );
     if (uErr) throw uErr;
 
+    // Today's record for each team, for the vs Vegas charts.
+    const today = pacificDay(new Date());
+    const { error: dErr } = await supabase.from("team_daily").upsert(
+      records.map((r) => ({ season_id: season.id, team_abbr: r.team_abbr, day: today, wins: r.wins, games: r.wins + r.losses })),
+      { onConflict: "season_id,team_abbr,day" },
+    );
+    if (dErr) throw dErr;
+
+    let historyRows: number | null = null;
+    if (history) historyRows = await backfillHistory(season.id, season.espn_season, (teams ?? []) as TeamRow[]);
+
     let week: number | null = null;
     if (snapshot) week = await writeSnapshot(season.id);
 
-    return json({ season: season.name, saved: true, teams: records.length, snapshotWeek: week });
+    return json({ season: season.name, saved: true, teams: records.length, snapshotWeek: week, historyRows });
   } catch (err) {
     return json({ error: String((err as Error)?.message ?? err) }, 500);
   }
