@@ -2,7 +2,7 @@
 
 A private web app for a fantasy league where every manager drafts five NBA teams and the standings are their combined regular-season wins. Records update on their own (every 5 minutes during game hours, hourly overnight), so the standings take care of themselves all season.
 
-**Current version:** 1.5
+**Current version:** 1.5.1
 
 ## Features
 
@@ -100,6 +100,10 @@ Edit `web/config.js` with your Supabase URL and **anon** key (Project Settings â
 - **Releasing an update:** change `version` in `web/config.js`, then commit and deploy. The version shows at the bottom of the Me tab.
 
 ## Changelog
+
+**1.5.1**
+- Fixed team rows on a manager's page (and other full-width lists) running under the side system bar on the Duo and in landscape. They now line up with the Vegas chart.
+- The Season vs Vegas chart on a manager's page now runs edge to edge like the team rows above it, instead of sitting in a card.
 
 **1.5**
 - **vs Vegas.** A third Standings view ranks managers by how far ahead of or behind the preseason Vegas lines their teams are, in green or red, with each team's own +/âˆ’ under its logo.

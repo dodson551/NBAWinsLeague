@@ -397,9 +397,9 @@ function VegasChart(m) {
   });
   const now = series.at(-1), diff = now.actual - now.expected;
   const pick = (abbr, label) => h("button", { class: "chiptoggle" + ((chartTeam || null) === abbr ? " on" : ""), onclick: () => { chartTeam = abbr; render(); } }, label);
-  return h("section", { class: "gsec pad", style: "margin-top:18px" },
-    h("h2", {}, "Season vs Vegas"),
-    h("div", { class: "vcard" },
+  return h("section", { class: "gsec", style: "margin-top:18px" },
+    h("h2", { class: "pad" }, "Season vs Vegas"),
+    h("div", { class: "vcard band" },
       h("div", { class: "vhead" },
         h("div", {}, h("b", { class: "vbig num " + signClass(diff) }, signed(diff)),
           h("div", { class: "note" }, `${Math.round(now.actual)} wins vs ${now.expected.toFixed(1)} expected by now`)),
@@ -407,7 +407,7 @@ function VegasChart(m) {
       svg,
       h("div", { class: "vlegend" }, h("span", {}, h("i", { class: "sw up" }), "Ahead of Vegas"), h("span", {}, h("i", { class: "sw down" }), "Behind"),
         h("span", {}, h("i", { class: "sw line" }), "Right on Vegas's pace"))),
-    h("div", { class: "vpick" }, pick(null, "All five"), [...new Set(teams)].map((a) => pick(a, a))));
+    h("div", { class: "vpick pad" }, pick(null, "All five"), [...new Set(teams)].map((a) => pick(a, a))));
 }
 
 // ---- rosters

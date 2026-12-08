@@ -41,15 +41,15 @@ button, input, select { font: inherit; color: inherit; }
 .hero {
   background: linear-gradient(135deg, var(--hdr-a), var(--hdr-b));
   color: #fff; border-radius: 0 0 28px 28px;
-  padding: calc(env(safe-area-inset-top) + 18px) max(16px, env(safe-area-inset-right)) 22px max(16px, env(safe-area-inset-left));
+  padding: calc(env(safe-area-inset-top) + 18px) var(--gutR) 22px var(--gutL);
   margin-bottom: 14px;
 }
 .hero h1 { margin: 0; font-size: 30px; font-weight: 800; letter-spacing: -.02em; display: flex; gap: 10px; align-items: center; }
 .hero .sub { display: flex; justify-content: space-between; gap: 12px; margin-top: 6px; font-size: 13px; opacity: .85; flex-wrap: wrap; }
 .hero .logo { width: 40px; height: 40px; border-radius: 10px; flex: none; box-shadow: 0 2px 10px rgba(0,0,0,.25); }
-.pagehead { padding: calc(env(safe-area-inset-top) + 18px) max(16px, env(safe-area-inset-right)) 8px max(16px, env(safe-area-inset-left)); }
+.pagehead { padding: calc(env(safe-area-inset-top) + 18px) var(--gutR) 8px var(--gutL); }
 .pagehead h1 { margin: 0; font-size: 30px; font-weight: 800; letter-spacing: -.02em; }
-.pad { padding: 0 max(16px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left)); }
+.pad { padding: 0 var(--gutR) 0 var(--gutL); }
 
 /* standings */
 .cols { display: flex; align-items: center; gap: 12px; background: var(--raised); color: var(--muted);
@@ -379,3 +379,18 @@ a.nrow:active { background: var(--raised); }
 .lineitem { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line); }
 .lineitem:nth-of-type(1) { border-top: 0; }
 .lineinput { width: 76px !important; flex: none; text-align: right; font-family: var(--score); font-weight: 700; font-size: 18px !important; }
+
+/* 1.5.1: full-width rows keep clear of side system bars (Duo, landscape) */
+/* Gutters only add the part of a side bar that overlaps the centered 640px column */
+:root {
+  --colMargin: max(0px, calc((100vw - 640px) / 2));
+  --gutL: max(16px, calc(env(safe-area-inset-left, 0px) - var(--colMargin)));
+  --gutR: max(16px, calc(env(safe-area-inset-right, 0px) - var(--colMargin)));
+}
+.cols, .row, .trow, .banner {
+  padding-left: var(--gutL);
+  padding-right: var(--gutR);
+}
+
+/* Season vs Vegas: full-width band like the team rows above it */
+.vcard.band { border-radius: 0; border-left: 0; border-right: 0; padding: 12px var(--gutR) 10px var(--gutL); }
