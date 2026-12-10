@@ -611,14 +611,25 @@ function GameSide(sd, game, me = null) {
         : null),
     h("div", { class: "gscore num" + (final && sd.winner ? " win" : "") }, sd.score == null ? "" : sd.score));
 }
+// Where to watch: national networks if any, otherwise each team's first local channel (TV before streaming).
+function tvText(g) {
+  const tv = g.tv || {};
+  if ((tv.national || []).length) return tv.national.slice(0, 2).join(" · ");
+  return [["away", g.away], ["home", g.home]]
+    .filter(([k]) => (tv[k] || []).length)
+    .map(([k, sd]) => `${sd.abbr || sd.espnAbbr} ${tv[k][0]}`)
+    .join(" · ");
+}
 function GameCard(g, me = null) {
   const live = g.state === "in";
   const status = g.state === "pre"
     ? new Date(g.start).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
     : g.detail || (g.state === "post" ? "Final" : "Live");
   const mine = [g.away, g.home].some((s) => ownersOf(s.abbr).length);
-  return h("a", { class: "game" + (live ? " live" : "") + (mine ? "" : " nomine"), href: "#/game/" + encodeURIComponent(g.id), "aria-label": `${g.away.name} at ${g.home.name}, ${status}. Open game details` },
-    h("div", { class: "gstatus" }, live ? h("i", { class: "pulse" }) : null, h("span", {}, status)),
+  const tv = g.state === "post" ? "" : tvText(g);
+  return h("a", { class: "game" + (live ? " live" : "") + (mine ? "" : " nomine"), href: "#/game/" + encodeURIComponent(g.id), "aria-label": `${g.away.name} at ${g.home.name}, ${status}${tv ? ", on " + tv : ""}. Open game details` },
+    h("div", { class: "gstatus" }, live ? h("i", { class: "pulse" }) : null, h("span", {}, status),
+      tv ? h("span", { class: "gtv", title: tv }, tv) : null),
     GameSide(g.away, g, me), GameSide(g.home, g, me));
 }
 function ScoresView() {

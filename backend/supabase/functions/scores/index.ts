@@ -5,6 +5,7 @@
 // cached briefly so many phones never hit ESPN directly.
 //
 //   GET .../functions/v1/scores            -> { days: [yesterday, today, tomorrow], fetchedAt }
+//                                             (each game includes tv: { national, away, home })
 //   GET .../functions/v1/scores?offsets=0  -> only the listed day offsets (-1, 0, 1)
 //   GET .../functions/v1/scores?game=<id>  -> one game: line score, leaders, team stats,
 //                                             box score, season series, injuries
@@ -84,7 +85,32 @@ type Game = {
   detail: string;
   away: Side;
   home: Side;
+  tv: TV;
 };
+// Where to watch: channel names per market, TV channels before streaming, radio left out.
+type TV = { national: string[]; away: string[]; home: string[] };
+
+function tvFor(comp: any): TV {
+  const tv: TV = { national: [], away: [], home: [] };
+  const geo: any[] = comp?.geoBroadcasts ?? [];
+  if (geo.length) {
+    const rank = (g: any) => (String(g?.type?.shortName ?? "").toLowerCase() === "tv" ? 0 : 1);
+    for (const g of [...geo].sort((a, b) => rank(a) - rank(b))) {
+      const kind = String(g?.type?.shortName ?? "").toLowerCase();
+      if (kind === "radio") continue;
+      const market = String(g?.market?.type ?? "").toLowerCase() as keyof TV;
+      const name = String(g?.media?.shortName ?? "").trim();
+      if (name && tv[market] && !tv[market].includes(name)) tv[market].push(name);
+    }
+  } else {
+    for (const b of comp?.broadcasts ?? []) {
+      const market = String(b?.market ?? "").toLowerCase() as keyof TV;
+      if (!tv[market]) continue;
+      for (const n of b?.names ?? []) if (n && !tv[market].includes(String(n))) tv[market].push(String(n));
+    }
+  }
+  return tv;
+}
 
 function side(c: any, map: Map<string, string>): Side {
   const espnAbbr = String(c?.team?.abbreviation ?? "").toUpperCase();
@@ -116,6 +142,7 @@ function parseGames(feed: any, map: Map<string, string>): Game[] {
       detail: String(ev?.status?.type?.shortDetail ?? comp?.status?.type?.shortDetail ?? ""),
       away: side(away, map),
       home: side(home, map),
+      tv: tvFor(comp),
     });
   }
   games.sort((a, b) => Date.parse(a.start) - Date.parse(b.start) || a.id.localeCompare(b.id));

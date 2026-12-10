@@ -2,7 +2,7 @@
 
 A private web app for a fantasy league where every manager drafts five NBA teams and the standings are their combined regular-season wins. Records update on their own (every 5 minutes during game hours, hourly overnight), so the standings take care of themselves all season.
 
-**Current version:** 1.5.1
+**Current version:** 1.5.2
 
 ## Features
 
@@ -100,6 +100,9 @@ Edit `web/config.js` with your Supabase URL and **anon** key (Project Settings â
 - **Releasing an update:** change `version` in `web/config.js`, then commit and deploy. The version shows at the bottom of the Me tab.
 
 ## Changelog
+
+**1.5.2**
+- **Where to watch.** Games that haven't finished show their channel on the game card: the national network when there is one (ESPN, Prime Video, ABC, NBA TV), otherwise each team's local channel. Games ESPN hasn't listed a channel for show nothing.
 
 **1.5.1**
 - Fixed team rows on a manager's page (and other full-width lists) running under the side system bar on the Duo and in landscape. They now line up with the Vegas chart.

@@ -394,3 +394,9 @@ a.nrow:active { background: var(--raised); }
 
 /* Season vs Vegas: full-width band like the team rows above it */
 .vcard.band { border-radius: 0; border-left: 0; border-right: 0; padding: 12px var(--gutR) 10px var(--gutL); }
+
+/* 1.5.2: where to watch, right side of the game card's status line */
+.gtv { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-weight: 600; letter-spacing: 0; color: var(--muted); }
+.gtv::before { content: "📺 "; }
+.gstatus > span:not(.gtv) { flex: none; white-space: nowrap; }
