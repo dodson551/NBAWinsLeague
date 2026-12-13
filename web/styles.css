@@ -400,3 +400,8 @@ a.nrow:active { background: var(--raised); }
   font-weight: 600; letter-spacing: 0; color: var(--muted); }
 .gtv::before { content: "📺 "; }
 .gstatus > span:not(.gtv) { flex: none; white-space: nowrap; }
+
+/* 1.5.3: progress-bar fill keeps contrast with its track (colors come from barVars in app.js) */
+.bar i { background: var(--bl); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .bar i { background: var(--bd); } }
+:root[data-theme="dark"] .bar i { background: var(--bd); }

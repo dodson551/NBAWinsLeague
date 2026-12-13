@@ -128,6 +128,28 @@ function vegasExact(abbr) {
 const paceOf = (abbr) => { const p = projExact(abbr); return p == null ? null : Math.round(p); };
 const paceTotalOf = (m) => Math.round(m.teams.reduce((s, a) => s + (projExact(a) ?? 0), 0));
 const vegasTotalOf = (m) => Math.round(m.teams.reduce((s, a) => s + (vegasExact(a) ?? 0), 0) * 10) / 10;
+// Progress-bar color that stays visible on the track in both themes. Per theme: the team's primary
+// color if it has enough contrast with the track (--bd on the dark track, --bl on the light one),
+// otherwise its secondary color if that does, otherwise the primary nudged toward white or black.
+const TRACK = { dark: "#18223F", light: "#E7ECF6" };
+function barVars(primary, secondary) {
+  const parse = (hex) => { const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || "").trim()); return m ? [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16)) : null; };
+  const lum = (c) => { const [r, g, b] = c.map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  const contrast = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  const hex = (c) => "#" + c.map((v) => v.toString(16).padStart(2, "0")).join("");
+  const P = parse(primary), S = parse(secondary);
+  if (!P) return "--bl:var(--accent);--bd:var(--accent)";
+  const pick = (track) => {
+    const T = parse(track);
+    if (contrast(P, T) >= 2.4) return hex(P);
+    if (S && contrast(S, T) >= 2.4) return hex(S);
+    const target = lum(T) < 0.5 ? 255 : 0;
+    let c = P, t = 0;
+    while (contrast(c, T) < 4.5 && t < 1) { t += 0.05; c = P.map((v) => Math.round(v + (target - v) * t)); }
+    return hex(c);
+  };
+  return `--bd:${pick(TRACK.dark)};--bl:${pick(TRACK.light)}`;
+}
 const signed = (n) => (n > 0 ? "+" : n < 0 ? "−" : "") + Math.abs(n).toFixed(1);
 const signClass = (n) => (n > 0.05 ? "up" : n < -0.05 ? "down" : "");
 let standMode = ["pace", "vegas"].includes(lsGet("league.standMode")) ? lsGet("league.standMode") : "wins";
@@ -332,7 +354,7 @@ function ManagerView(id) {
       h("div", { class: "mid" },
         h("div", { class: "top" }, h("span", { class: "tn" }, team ? team.name : "No team picked"),
           h("span", { class: "rec num" }, abbr && state.records[abbr] ? recText(abbr) : "0-0")),
-        h("div", { class: "bar" }, h("i", { style: `width:${Math.round(share * 100)}%;background:${team ? team.primary_color : "var(--accent)"}` })),
+        h("div", { class: "bar" }, h("i", { style: `width:${Math.round(share * 100)}%;` + (team ? barVars(team.primary_color, team.secondary_color) : "--bl:var(--accent);--bd:var(--accent)") })),
         h("small", {}, `${Math.round(share * 100)}% of total`,
           state.lines?.[abbr] != null ? ` · line ${state.lines[abbr]}` : "",
           vegasExact(abbr) != null ? h("span", { class: "vv " + signClass(vegasExact(abbr)) }, ` · ${signed(vegasExact(abbr))} vs Vegas`) : null))));
