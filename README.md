@@ -20,7 +20,7 @@ A private web app for a fantasy league where every manager drafts five NBA teams
 - **Light, dark or system appearance,** saved to your account.
 - **NBA tab:** East and West standings with seeds, games back, and which managers own each team. Play-in and lottery lines, 🔥 and 🧊 for hot and cold teams, an optional row of last 10, streak and projected wins, and a strip of today's games.
 - **Commissioner tools** (on the Me tab, visible only to the commissioner): lock and unlock rosters, pick teams, add managers, manage invites, enter each season's Vegas lines, and start a new season.
-- **Weekly recap:** a Standings card and full page with who won the week, rank changes, the best and worst drafted teams, and vs Vegas movers. Flip back to any earlier week.
+- **Weekly recap:** a pill at the top of Standings opens a full page with who won the week, rank changes, the best and worst drafted teams, and vs Vegas movers. Flip back to any earlier week.
 - **Race for 1st:** a chart of how many wins each manager trails the leader, day by day, on Standings and every manager page.
 - **Push notifications** (opt-in, per person): your rank changes, your teams' games starting and ending, and the Monday recap. Each kind can be switched off. The commissioner also hears about it if the standings stop updating.
 - **Works offline:** opens instantly with the last standings and scores it saw, and shows when it's offline. The header turns amber if the standings haven't updated in 2+ hours.
@@ -110,7 +110,7 @@ Edit `web/config.js` with your Supabase URL and **anon** key (Project Settings �
 ## Changelog
 
 **1.7**
-- **Weekly recap** card on Standings and a full recap page, with any earlier week a tap away.
+- **Weekly recap:** a pill at the top of Standings shows who won last week; tap it for the full recap, with any earlier week a tap away.
 - **Race for 1st** chart (wins behind the leader, day by day) on Standings and manager pages.
 - **Push notifications**, opt-in from the Me tab: rank changes, your teams' tip-offs and final scores, and the Monday recap, each switchable. Commissioners are alerted if the sync stalls. On iPhone this needs the Home Screen app (iOS 16.4+).
 - **Offline support:** the app opens with its last saved standings and scores and shows an Offline pill; the header turns amber when standings are 2+ hours old.

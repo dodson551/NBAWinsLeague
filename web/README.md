@@ -31,7 +31,7 @@ js/
     manager.js       a manager's page and the Season vs Vegas chart
     scores.js        Scores tab (and the scores data the NBA tab reuses)
     nba.js           NBA tab
-    recap.js         weekly recap card (Standings) and page (#/recap)
+    recap.js         weekly recap pill (Standings header) and page (#/recap)
     game.js          game page
     me.js            Me tab, sign in, appearance, profile photo
     admin.js         commissioner screens: rosters, invites, Vegas lines, new season

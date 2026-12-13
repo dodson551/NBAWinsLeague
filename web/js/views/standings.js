@@ -5,12 +5,15 @@ import { state, load, reloadAll, totalOf, myManager } from "../core/state.js";
 import { standings, signed, signClass, vegasExact, paceOf } from "../core/stats.js";
 import { Avatar, Badge, Delta, Hero, recText } from "../ui/components.js";
 import { RaceChart } from "../ui/race.js";
-import { RecapCard } from "./recap.js";
+import { RecapPill } from "./recap.js";
 
 export let standMode = ["pace", "vegas"].includes(lsGet("league.standMode")) ? lsGet("league.standMode") : "wins";
 
 export function StandingsView() {
-  const root = h("div", {}, Hero());
+  const hero = Hero();
+  const pill = RecapPill();
+  if (pill) hero.append(pill);
+  const root = h("div", {}, hero);
   if (state.error && !state.managers.length) {
     root.append(h("div", { class: "pad card" }, h("p", { class: "err" }, state.error),
       h("button", { class: "btn", onclick: reloadAll }, "Try again")));
@@ -49,7 +52,7 @@ export function StandingsView() {
         : h("div", { class: "winsbox" }, h("div", { class: "wins num" }, r.total),
             h("div", { class: "gap" + (r.total === leadTotal ? " lead" : "") }, r.total === leadTotal ? "Leader" : `${leadTotal - r.total} back`))));
   }
-  if (!pace && !vegas) root.append(RecapCard() || "", RaceChart(me?.id) || "");
+  if (!pace && !vegas) root.append(RaceChart(me?.id) || "");
   root.append(h("p", { class: "note pad", style: "text-align:center;margin-top:16px" },
     h("button", { class: "btn link", onclick: async () => { await load(); render(); toast("Updated"); } }, "Refresh")));
   return root;

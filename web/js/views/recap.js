@@ -1,4 +1,4 @@
-// Weekly recap: a short card on Standings, and a full page at #/recap.
+// Weekly recap: a pill in the Standings header, and a full page at #/recap.
 import { h } from "../core/dom.js";
 import { render } from "../core/render.js";
 import { state, myManager, ownersOf } from "../core/state.js";
@@ -12,6 +12,19 @@ const range = (w) => `${fmtDay(w.start)} – ${fmtDay(w.end)}`;
 const teamName = (abbr) => state.teams[abbr]?.name || abbr;
 const shortName = (abbr) => (state.teams[abbr]?.name || abbr).split(" ").slice(-1)[0];
 const ownerNames = (abbr) => ownersOf(abbr).map(([m]) => m.name).join(", ");
+
+// Small pill in the Standings header: last week's winner, tap for the full recap.
+export function RecapPill() {
+  const weeks = recapWeeks();
+  if (!weeks.length) return null;
+  const r = recapFor(weeks[0]);
+  if (r.quiet) return null;
+  const tops = r.managers.filter((x) => x.w === r.managers[0].w);
+  const text = tops.length === 1 ? `${tops[0].m.name} won the week, ${tops[0].w}-${tops[0].l}`
+    : tops.length <= 3 ? `${tops.map((x) => x.m.name).join(", ")} tied, +${tops[0].w}` : `${tops.length}-way tie, +${tops[0].w}`;
+  return h("a", { class: "recappill", href: "#/recap", "aria-label": `Weekly recap: ${text}. Open the recap.` },
+    h("span", { "aria-hidden": "true" }, "🏆"), h("span", {}, h("b", {}, "Weekly recap"), " · " + text), h("span", { class: "chev", "aria-hidden": "true" }, "›"));
+}
 
 export function RecapCard() {
   const weeks = recapWeeks();
