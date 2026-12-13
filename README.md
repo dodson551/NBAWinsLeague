@@ -2,7 +2,7 @@
 
 A private web app for a fantasy league where every manager drafts five NBA teams and the standings are their combined regular-season wins. Records update on their own (every 5 minutes during game hours, hourly overnight), so the standings take care of themselves all season.
 
-**Current version:** 1.5.3
+**Current version:** 1.6
 
 ## Features
 
@@ -38,7 +38,8 @@ A private web app for a fantasy league where every manager drafts five NBA teams
 
 ```
 web/                          the web app (deploy this folder)
-  index.html, app.js, styles.css
+  index.html, styles.css
+  js/                         the app's code as ES modules, no build step (layout in web/README.md)
   config.js                   Supabase URL + public key, app title, version, repo link
   manifest.webmanifest, icons/
 backend/supabase/
@@ -100,6 +101,9 @@ Edit `web/config.js` with your Supabase URL and **anon** key (Project Settings â
 - **Releasing an update:** change `version` in `web/config.js`, then commit and deploy. The version shows at the bottom of the Me tab.
 
 ## Changelog
+
+**1.6**
+- Reorganized the web app's code from one large `app.js` into small modules under `web/js/` (see `web/README.md`). Nothing looks or works differently; this makes upcoming features easier and safer to add.
 
 **1.5.3**
 - Fixed the team progress bars on a manager's page disappearing for teams with very dark or very light colors (Spurs, Nuggets, Nets and others). They now switch to the team's secondary color when the main one is too close to the track, and are lightened or darkened only if neither works, in both light and dark mode.
