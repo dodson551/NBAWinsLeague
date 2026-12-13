@@ -1,4 +1,4 @@
--- Win Total League: schedule the record sync.
+-- Win Total League: schedule the record sync and push notifications.
 -- Prerequisites: the sync-records function is deployed, and pg_cron and pg_net are enabled
 -- (the project's migrations already do this: create extension pg_cron with schema pg_catalog;
 -- create extension pg_net;).
@@ -57,6 +57,23 @@ select cron.schedule(
     ),
     body    := '{}'::jsonb,
     timeout_milliseconds := 20000
+  );
+  $$
+);
+
+-- Push notifications: every 5 minutes, two minutes after each sync (needs the notify function).
+select cron.schedule(
+  'notify-every-5',
+  '2-59/5 * * * *',
+  $$
+  select net.http_post(
+    url     := 'https://xchiirczbwdkyakwyqwo.supabase.co/functions/v1/notify',
+    headers := jsonb_build_object(
+      'Content-Type', 'application/json',
+      'x-sync-secret', (select decrypted_secret from vault.decrypted_secrets where name = 'sync_secret')
+    ),
+    body    := '{}'::jsonb,
+    timeout_milliseconds := 30000
   );
   $$
 );

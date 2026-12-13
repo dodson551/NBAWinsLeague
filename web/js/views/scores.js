@@ -6,6 +6,14 @@ import { Avatar, Badge, SyncPill } from "../ui/components.js";
 
 // ---- scores
 export const scores = { data: null, loading: false, error: null, offset: 0, timer: null, mine: lsGet("league.scoresMine") === "1" };
+// Last scores seen on this device, so the tab still shows something offline. Only today's copy is reused,
+// because "Yesterday / Today / Tomorrow" would be wrong on a later day.
+const SCORES_KEY = "league.scoresCache.v1";
+const pacificToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()).replace(/-/g, "");
+try {
+  const c = JSON.parse(lsGet(SCORES_KEY) || "null");
+  if (c?.data?.days?.find((d) => d.offset === 0)?.date === pacificToday()) { scores.data = c.data; scores.at = c.at; }
+} catch {}
 export const touchesManager = (g, m) => [g.away.abbr, g.home.abbr].some((a) => a && m.teams.includes(a));
 export async function loadScores() {
   scores.loading = true;
@@ -14,7 +22,8 @@ export async function loadScores() {
     const body = await res.json();
     if (!res.ok) throw new Error(body.error || "Couldn't load scores.");
     scores.data = body; scores.error = null; scores.at = Date.now();
-  } catch (e) { scores.error = scores.data ? null : e.message; }
+    lsSet(SCORES_KEY, JSON.stringify({ at: scores.at, data: body }));
+  } catch (e) { scores.error = scores.data ? null : (e instanceof TypeError ? "Can't load scores right now. Check your connection and try again." : e.message); }
   scores.loading = false;
   if (["#/scores", "#/nba"].includes(location.hash || "")) render();
 }

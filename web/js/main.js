@@ -3,7 +3,8 @@ import { h, lsGet, lsSet, toast } from "./core/dom.js";
 import { setRenderer } from "./core/render.js";
 import { theme, applyTheme } from "./core/theme.js";
 import { session, setSession } from "./core/api.js";
-import { state, load, loadUser, myProfile } from "./core/state.js";
+import { state, load, loadUser, loadCached, myProfile } from "./core/state.js";
+import { registerServiceWorker } from "./core/sw.js";
 import { pullToRefresh, repinFixedBars } from "./core/gestures.js";
 import { startSinceTicker } from "./ui/components.js";
 import { StandingsView } from "./views/standings.js";
@@ -12,6 +13,7 @@ import { scores, loadScores, startScoresPolling, stopScoresPolling, ScoresView }
 import { NbaView } from "./views/nba.js";
 import { game, nav, loadGame, startGamePolling, stopGamePolling, GameView } from "./views/game.js";
 import { MeView } from "./views/me.js";
+import { RecapView } from "./views/recap.js";
 import { RostersView, InvitesView, LinesView, SeasonView } from "./views/admin.js";
 
 const $app = document.getElementById("app");
@@ -24,6 +26,7 @@ function render() {
   let view, tab = "standings";
   if (state.loading && !state.managers.length) view = h("div", { class: "boot" }, "Loading…");
   else if (hash.startsWith("#/m/")) view = ManagerView(hash.slice(4));
+  else if (hash === "#/recap") view = RecapView();
   else if (hash.startsWith("#/game/")) {
     tab = nav.gameFrom;
     const id = decodeURIComponent(hash.slice(7));
@@ -42,7 +45,31 @@ function render() {
   if (!hash.startsWith("#/game/")) stopGamePolling();
   $app.replaceChildren(view);
   document.querySelectorAll("#tabs a").forEach((a) => a.classList.toggle("on", a.dataset.tab === tab));
+  showOffline();
 }
+
+// "Offline" pill above the tab bar while the app is showing its saved copy.
+function showOffline() {
+  const el = document.getElementById("offline");
+  if (!el) return;
+  const off = state.offline || navigator.onLine === false;
+  el.hidden = !off || !state.managers.length;
+  if (el.hidden) return;
+  const at = state.loadedAt ? new Date(state.loadedAt) : null;
+  const sameDay = at && at.toDateString() === new Date().toDateString();
+  const when = at && (sameDay ? at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
+    : at.toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }));
+  el.querySelector("span").textContent = "Offline" + (when ? ` · showing ${when} data` : "");
+}
+window.addEventListener("offline", () => { state.offline = true; render(); });
+window.addEventListener("online", async () => {
+  await Promise.all([load(), loadUser()]); render();
+  if (["#/scores", "#/nba"].includes(location.hash)) loadScores();
+});
+// A tapped notification for an already-open app (browsers that can't navigate the window themselves).
+navigator.serviceWorker?.addEventListener("message", (e) => {
+  if (e.data?.type === "open" && e.data.url) location.href = e.data.url;
+});
 let lastRoute = "";
 window.addEventListener("hashchange", () => {
   const prevTop = lastRoute; lastRoute = location.hash;
@@ -78,12 +105,15 @@ repinFixedBars();
     if (p.get("access_token")) {
       setSession({ access_token: p.get("access_token"), refresh_token: p.get("refresh_token"), expires_in: +p.get("expires_in") || 3600 });
       lsSet("league.justLinked", "1");
+      lsSet("league.userCache.v1", null);
     } else setTimeout(() => toast(p.get("error_description").replace(/\+/g, " "), true), 400);
   }
   const fromLink = !!session && lsGet("league.justLinked") === "1";
+  loadCached();   // last saved data, so the app opens instantly (and works offline)
   render();
   await Promise.all([load(), loadUser()]);
   if (state.user) await load();
   render();
   if (fromLink && state.user) { lsSet("league.justLinked", null); toast(myProfile() ? `Welcome, ${myProfile().manager_name}!` : "Signed in."); }
+  registerServiceWorker();
 })();

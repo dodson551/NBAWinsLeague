@@ -2,7 +2,7 @@
 
 A private web app for a fantasy league where every manager drafts five NBA teams and the standings are their combined regular-season wins. Records update on their own (every 5 minutes during game hours, hourly overnight), so the standings take care of themselves all season.
 
-**Current version:** 1.6
+**Current version:** 1.7
 
 ## Features
 
@@ -20,6 +20,10 @@ A private web app for a fantasy league where every manager drafts five NBA teams
 - **Light, dark or system appearance,** saved to your account.
 - **NBA tab:** East and West standings with seeds, games back, and which managers own each team. Play-in and lottery lines, 🔥 and 🧊 for hot and cold teams, an optional row of last 10, streak and projected wins, and a strip of today's games.
 - **Commissioner tools** (on the Me tab, visible only to the commissioner): lock and unlock rosters, pick teams, add managers, manage invites, enter each season's Vegas lines, and start a new season.
+- **Weekly recap:** a Standings card and full page with who won the week, rank changes, the best and worst drafted teams, and vs Vegas movers. Flip back to any earlier week.
+- **Race for 1st:** a chart of how many wins each manager trails the leader, day by day, on Standings and every manager page.
+- **Push notifications** (opt-in, per person): your rank changes, your teams' games starting and ending, and the Monday recap. Each kind can be switched off. The commissioner also hears about it if the standings stop updating.
+- **Works offline:** opens instantly with the last standings and scores it saw, and shows when it's offline. The header turns amber if the standings haven't updated in 2+ hours.
 - **Installable:** add it to your iPhone or Android Home Screen and it opens full screen like an app.
 
 ## How it works
@@ -33,6 +37,7 @@ A private web app for a fantasy league where every manager drafts five NBA teams
 - **Supabase** stores the league (teams, seasons, managers, rosters, records and weekly snapshots) and handles sign-in and avatar storage. Row-level security means anyone can read the league, but only the commissioner can change rosters, and the roster lock is enforced inside the database.
 - **`sync-records`** (Edge Function) pulls every team's record from ESPN. Scheduled jobs run it every 5 minutes during game hours (8 AM–1 AM Pacific) and hourly overnight, and save a weekly rank snapshot each Monday at 2 AM Pacific; the arrows compare against that snapshot.
 - **`scores`** (Edge Function) is a small cached proxy for ESPN's scoreboard and game summaries, so phones never call ESPN directly.
+- **`notify`** (Edge Function) runs every 5 minutes and sends push notifications with Web Push (VAPID). It makes its own signing keys on first use and keeps them in the database, readable only by the server.
 
 ## Repository layout
 
@@ -45,9 +50,10 @@ web/                          the web app (deploy this folder)
 backend/supabase/
   migrations/                 database schema, run in order
   seed.sql                    the 30 teams and the first season's rosters
-  schedule.sql                record sync + Monday snapshot jobs
+  schedule.sql                record sync, Monday snapshot and notification jobs
   functions/sync-records/     ESPN records → team_records, weekly snapshots
   functions/scores/           ESPN scoreboard proxy for the Scores tab
+  functions/notify/           push notifications (Web Push, no outside libraries)
 ios/                          original SwiftUI app (personal use; needs a paid Apple account to share)
 ```
 
@@ -68,11 +74,12 @@ supabase link --project-ref YOUR-PROJECT-REF
 supabase secrets set SYNC_SECRET=some-long-random-string
 supabase functions deploy sync-records --no-verify-jwt
 supabase functions deploy scores --no-verify-jwt
+supabase functions deploy notify --no-verify-jwt
 ```
 
 ### 3. Schedule
 
-Put your `SYNC_SECRET` and project address into `backend/supabase/schedule.sql`, then run it in the SQL Editor. It stores the secret in Supabase Vault and creates the record-sync and weekly jobs.
+Put your `SYNC_SECRET` and project address into `backend/supabase/schedule.sql`, then run it in the SQL Editor. It stores the secret in Supabase Vault and creates the record-sync, weekly and notification jobs.
 
 ### 4. Sign-in
 
@@ -101,6 +108,13 @@ Edit `web/config.js` with your Supabase URL and **anon** key (Project Settings �
 - **Releasing an update:** change `version` in `web/config.js`, then commit and deploy. The version shows at the bottom of the Me tab.
 
 ## Changelog
+
+**1.7**
+- **Weekly recap** card on Standings and a full recap page, with any earlier week a tap away.
+- **Race for 1st** chart (wins behind the leader, day by day) on Standings and manager pages.
+- **Push notifications**, opt-in from the Me tab: rank changes, your teams' tip-offs and final scores, and the Monday recap, each switchable. Commissioners are alerted if the sync stalls. On iPhone this needs the Home Screen app (iOS 16.4+).
+- **Offline support:** the app opens with its last saved standings and scores and shows an Offline pill; the header turns amber when standings are 2+ hours old.
+- Signing out on a device turns off that device's notifications. Losing signal no longer signs you out.
 
 **1.6**
 - Reorganized the web app's code from one large `app.js` into small modules under `web/js/` (see `web/README.md`). Nothing looks or works differently; this makes upcoming features easier and safer to add.

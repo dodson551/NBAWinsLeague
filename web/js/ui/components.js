@@ -52,7 +52,7 @@ export function Hero() {
       CFG.title),
     h("div", { class: "sub" },
       h("span", {}, state.season ? `${state.season.name} season` : "")),
-    h("div", { class: "sync" },
+    h("div", { class: "sync" + (isStale(upd) ? " stale" : "") },
       h("svg", { viewBox: "0 0 24 24", "aria-hidden": "true" }, h("circle", { cx: 12, cy: 12, r: 9 }), h("path", { d: "M12 7v5l3 2" })),
       h("span", { class: "since", "data-ts": upd ? String(upd.getTime()) : "" }, syncText(upd))));
 }
@@ -95,7 +95,9 @@ export function SyncPill(prefix, when) {
     h("span", { class: "since", "data-ts": when ? String(when) : "", "data-prefix": prefix }, pillText(prefix, when ? new Date(when) : null)));
 }
 export function pillText(prefix, d) { return prefix + (d ? " · Last update " + shortAgo(d) : ""); }
-export function syncText(d) { return "Every 5 min during games" + (d ? " · Updated " + shortAgo(d) : ""); }
+// Records sync every 5 minutes during games and hourly overnight, so 2+ hours without an update means it's stuck.
+export const isStale = (d) => !!d && Date.now() - d > 2 * 3600 * 1000;
+export function syncText(d) { return (isStale(d) ? "Standings may be behind" : "Every 5 min during games") + (d ? " · Updated " + shortAgo(d) : ""); }
 
 // Keep every "… ago" label fresh without redrawing the screen.
 export function startSinceTicker() {
@@ -104,6 +106,7 @@ setInterval(() => {
     if (!el.dataset.ts) return;
     const d = new Date(+el.dataset.ts);
     el.textContent = el.dataset.prefix ? pillText(el.dataset.prefix, d) : syncText(d);
+    if (!el.dataset.prefix) el.parentElement?.classList.toggle("stale", isStale(d));
   });
 }, 30000);
 }

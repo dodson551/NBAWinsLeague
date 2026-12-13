@@ -5,6 +5,7 @@ import { THEMES, theme, applyTheme } from "../core/theme.js";
 import { req, rest, setSession, MIN } from "../core/api.js";
 import { state, load, loadUser, reloadAll, myProfile } from "../core/state.js";
 import { Avatar, AboutFooter } from "../ui/components.js";
+import { push, KINDS, refreshPush, turnOn, turnOff, setPref, sendTest, forgetDevice } from "../core/push.js";
 
 // ---- appearance
 export async function chooseTheme(t) {
@@ -52,6 +53,7 @@ export function MeView() {
         h("label", { class: "btn", style: "display:inline-flex;align-items:center;position:relative;cursor:pointer" }, "Choose photo",
           h("input", { class: "file", type: "file", accept: "image/*", onchange: (e) => e.target.files[0] && uploadAvatar(e.target.files[0]) })),
         prof.avatar_url ? h("button", { class: "btn danger", onclick: removeAvatar }, "Remove") : null)));
+    pad.append(NotificationsCard());
   } else {
     pad.append(h("div", { class: "card stack" }, h("h3", { style: "margin:0" }, "Waiting for an invite"),
       h("p", { class: "note", style: "margin:0" }, `Ask the commissioner to add ${state.user.email} next to your name under Rosters › Who can sign in. Then check again.`),
@@ -126,8 +128,10 @@ export async function afterSignIn() {
   toast(myProfile() ? `Welcome, ${myProfile().manager_name}!` : "Signed in.");
 }
 export async function signOut() {
+  await forgetDevice();
   try { await req("/auth/v1/logout", { method: "POST" }); } catch {}
   setSession(null); state.user = null; state.isCommish = false; state.invites = [];
+  try { localStorage.removeItem("league.userCache.v1"); } catch {}
   await load(); render(); toast("Signed out.");
 }
 
@@ -155,4 +159,52 @@ export async function removeAvatar() {
     await rest(`profiles?user_id=eq.${state.user.id}`, { method: "PATCH", body: { avatar_url: null, updated_at: new Date().toISOString() }, headers: MIN });
     await load(); render(); toast("Photo removed.");
   } catch (e) { toast(e.message, true); }
+}
+
+// ---- notifications
+export function NotificationsCard() {
+  const card = h("div", { class: "card stack notif" }, h("h3", { style: "margin:0" }, "Notifications"));
+  const busy = (fn) => async (e) => {
+    if (push.busy) return;
+    push.busy = true; if (e?.target) e.target.disabled = true;
+    try { await fn(); } catch (err) { toast(err.message || "Something went wrong.", true); }
+    push.busy = false; render();
+  };
+  if (push.status === "unknown") {
+    refreshPush().then(render, () => { push.status = "unsupported"; render(); });
+    card.append(h("p", { class: "note", style: "margin:0" }, "Checking this device…"));
+    return card;
+  }
+  if (push.status === "home") {
+    card.append(h("p", { class: "note", style: "margin:0" },
+      "On iPhone, notifications only work from the Home Screen app. In Safari, tap Share, then Add to Home Screen. Open the app from there and turn them on here."));
+    return card;
+  }
+  if (push.status === "unsupported") {
+    card.append(h("p", { class: "note", style: "margin:0" }, "This browser can't show notifications. Try the app from your phone's Home Screen."));
+    return card;
+  }
+  if (push.status === "denied") {
+    card.append(h("p", { class: "note", style: "margin:0" },
+      "Notifications are blocked for this app. To allow them, open your phone's Settings, find Notifications, then this app. Then come back here."));
+    return card;
+  }
+  if (push.status === "off") {
+    card.append(h("p", { class: "note", style: "margin:0" }, "Get an alert when your rank changes, when your teams' games start and end, and when the weekly recap is ready. You can pick which ones."),
+      h("button", { class: "btn", onclick: busy(async () => { if (await turnOn()) toast("Notifications are on."); }) }, "Turn on notifications"));
+    return card;
+  }
+  // on
+  const prefs = push.prefs || {};
+  card.append(h("p", { class: "note", style: "margin:0" }, "On for this device. Choose what you get:"),
+    h("div", { class: "switches" }, KINDS.map(([k, label, sub]) =>
+      h("label", { class: "switchrow" },
+        h("span", {}, h("b", {}, label), h("small", { class: "note" }, sub)),
+        h("input", { type: "checkbox", role: "switch", class: "switch", checked: prefs[k] !== false, "aria-label": label,
+          onchange: async (e) => { const on = e.target.checked; try { await setPref(k, on); } catch (err) { e.target.checked = !on; toast(err.message, true); } } })))),
+    state.isCommish ? h("p", { class: "note", style: "margin:0" }, "As commissioner, you'll also get an alert if the standings stop updating.") : null,
+    h("div", { class: "inline" },
+      h("button", { class: "btn outline", onclick: busy(async () => { await sendTest(); toast("Test sent. It should arrive in a few seconds."); }) }, "Send a test"),
+      h("button", { class: "btn link", onclick: busy(async () => { await turnOff(); toast("Notifications are off on this device."); }) }, "Turn off on this device")));
+  return card;
 }

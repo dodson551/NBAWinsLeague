@@ -4,6 +4,7 @@ import { state, winsOf } from "../core/state.js";
 import { standings, signed, signClass, vegasExact, paceTotalOf, vegasTotalOf, SEASON_GAMES } from "../core/stats.js";
 import { barVars } from "../ui/colors.js";
 import { Avatar, Badge, recText } from "../ui/components.js";
+import { RaceChart } from "../ui/race.js";
 
 export function ManagerView(id) {
   const rows = standings(), row = rows.find((r) => r.manager.id === id);
@@ -34,6 +35,7 @@ export function ManagerView(id) {
           vegasExact(abbr) != null ? h("span", { class: "vv " + signClass(vegasExact(abbr)) }, ` · ${signed(vegasExact(abbr))} vs Vegas`) : null))));
   });
   root.append(VegasChart(row.manager));
+  root.append(RaceChart(row.manager.id, "Wins behind 1st") || "");
   return root;
 }
 

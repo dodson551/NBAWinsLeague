@@ -35,7 +35,7 @@ export function repinFixedBars() {
   const repin = () => {
     clearTimeout(t);
     t = setTimeout(() => {
-      for (const id of ["tabs", "toast", "ptr"]) {
+      for (const id of ["tabs", "toast", "ptr", "offline"]) {
         const el = document.getElementById(id);
         if (!el) continue;
         el.style.position = "absolute";

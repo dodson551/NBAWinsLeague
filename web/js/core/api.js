@@ -22,7 +22,11 @@ export async function refreshSession() {
       });
       if (!r.ok) throw new Error("expired");
       setSession(await r.json());
-    } catch { setSession(null); state.user = null; state.isCommish = false; }
+    } catch (e) {
+      // No connection: keep the session and try again later. Anything else means it really expired.
+      if (e instanceof TypeError) return;
+      setSession(null); state.user = null; state.isCommish = false;
+    }
     finally { refreshing = null; }
   })();
   await refreshing;

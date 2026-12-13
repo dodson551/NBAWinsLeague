@@ -15,21 +15,29 @@ js/
     render.js        render(): redraw the current screen (main.js plugs in the router)
     theme.js         light / dark / system
     api.js           session, token refresh, req() and rest() for Supabase
-    state.js         league data, load() and loadUser(), small lookups
+    state.js         league data, load() and loadUser(), small lookups, saved copy for offline
+    history.js       day-by-day totals from team_daily (carries each team forward between games)
+    recap.js         weekly recap numbers (Monday to Sunday, Pacific)
+    push.js          push notifications: turn on/off, per-kind settings, test send
+    sw.js            registers the service worker
     stats.js         projections, vs Vegas, standings, hot/cold form
     gestures.js      pull to refresh, re-pinning fixed bars after rotation
   ui/
     colors.js        team colors that stay readable on both themes
     components.js    avatars, team badges, header, footer, "updated X ago" pills
+    race.js          "Race for 1st" / "Wins behind 1st" chart
   views/
     standings.js     Standings tab
     manager.js       a manager's page and the Season vs Vegas chart
     scores.js        Scores tab (and the scores data the NBA tab reuses)
     nba.js           NBA tab
+    recap.js         weekly recap card (Standings) and page (#/recap)
     game.js          game page
     me.js            Me tab, sign in, appearance, profile photo
     admin.js         commissioner screens: rosters, invites, Vegas lines, new season
 ```
+
+`sw.js` (next to index.html) is the service worker: it keeps the app's files for offline use (network first, so deploys show up right away) and shows push notifications.
 
 To add a screen: write a function in `views/` that returns an element, then add a route for it in `render()` in `main.js`.
 
