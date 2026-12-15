@@ -20,12 +20,14 @@ js/
     recap.js         weekly recap numbers (Monday to Sunday, Pacific)
     push.js          push notifications: turn on/off, per-kind settings, test send
     sw.js            registers the service worker
+    releases.js      release notes for the "What's new" panel (add an entry with each version)
     stats.js         projections, vs Vegas, standings, hot/cold form
     gestures.js      pull to refresh, re-pinning fixed bars after rotation
   ui/
     colors.js        team colors that stay readable on both themes
     components.js    avatars, team badges, header, footer, "updated X ago" pills
     race.js          "Race for 1st" / "Wins behind 1st" chart
+    whatsnew.js      "What's new" panel (once after an update, and from the Me tab footer)
   views/
     standings.js     Standings tab
     manager.js       a manager's page and the Season vs Vegas chart
@@ -38,6 +40,8 @@ js/
 ```
 
 `sw.js` (next to index.html) is the service worker: it keeps the app's files for offline use (network first, so deploys show up right away) and shows push notifications.
+
+**Releasing:** bump `version` in `config.js` and add the same version at the top of `js/core/releases.js` with a few short notes. Everyone sees them once, the first time they open the app after the update (people who missed several versions see each one). A brand-new phone skips the panel.
 
 To add a screen: write a function in `views/` that returns an element, then add a route for it in `render()` in `main.js`.
 

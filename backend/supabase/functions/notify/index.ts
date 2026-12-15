@@ -1,9 +1,10 @@
 // Supabase Edge Function: notify
 //
-// Sends the league's push notifications. Runs every 5 minutes from pg_cron and checks for:
+// Sends the league's push notifications. Runs every minute during game hours (every 5 overnight) and checks for:
 //   rank    your place in the standings changed (at most one alert per 30 minutes)
 //   final   a game with one of your teams just ended
 //   tipoff  one of your teams tips off within 15 minutes
+//   close   one of your teams is within 5 points with under 2:00 left in the 4th or overtime
 //   recap   Monday morning: the weekly recap is ready
 //   stale   (commissioners only) the record sync hasn't run for 2+ hours
 //
@@ -17,6 +18,7 @@
 
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { generateVapidKeys, sendPush, type VapidKeys } from "./webpush.ts";
+import { isCloseFinish, closeText } from "./alerts.ts";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -59,9 +61,10 @@ async function getKeys(): Promise<VapidKeys> {
   return { publicKey: again!.public_key, privateJwk: again!.private_jwk };
 }
 
-type Msg = { user_id: string; kind: string; title: string; body: string; url: string; tag: string; ttl?: number; urgency?: "normal" | "high" };
-type Prefs = { rank: boolean; final: boolean; recap: boolean; tipoff: boolean; tz: string };
-const DEFAULT_PREFS: Prefs = { rank: true, final: true, recap: true, tipoff: true, tz: "America/Los_Angeles" };
+// logKey: the notify_log row that marks this alert as sent; a run only sends alerts whose row it inserted itself.
+type Msg = { user_id: string; kind: string; title: string; body: string; url: string; tag: string; ttl?: number; urgency?: "normal" | "high"; logKey?: string };
+type Prefs = { rank: boolean; final: boolean; recap: boolean; tipoff: boolean; close: boolean; tz: string };
+const DEFAULT_PREFS: Prefs = { rank: true, final: true, recap: true, tipoff: true, close: true, tz: "America/Los_Angeles" };
 
 async function deliver(msgs: Msg[], keys: VapidKeys) {
   const users = [...new Set(msgs.map((m) => m.user_id))];
@@ -83,7 +86,7 @@ async function deliver(msgs: Msg[], keys: VapidKeys) {
 // ---------------------------------------------------------------- ESPN scoreboard
 
 type Side = { abbr: string | null; short: string; name: string; score: number | null; winner: boolean };
-type Game = { id: string; start: string; state: string; completed: boolean; away: Side; home: Side; tv: string[] };
+type Game = { id: string; start: string; state: string; completed: boolean; period: number; clock: number; away: Side; home: Side; tv: string[] };
 
 async function games(ymd: string, espnToOurs: Map<string, string>): Promise<Game[]> {
   const res = await fetch(`https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates=${ymd}`,
@@ -102,11 +105,12 @@ async function games(ymd: string, espnToOurs: Map<string, string>): Promise<Game
     const national = (comp.broadcasts ?? []).filter((b: any) => String(b?.market).toLowerCase() === "national").flatMap((b: any) => b?.names ?? []);
     return { id: String(ev.id), start: String(ev.date ?? comp.date ?? ""), state: String(ev?.status?.type?.state ?? "pre"),
              completed: ev?.status?.type?.completed === true,
+             period: Number(ev?.status?.period ?? 0), clock: Number(ev?.status?.clock ?? 0),
              away: side(comps.find((c) => c.homeAway === "away")), home: side(comps.find((c) => c.homeAway === "home")), tv: national };
   });
 }
 
-// ---------------------------------------------------------------- the 5-minute run
+// ---------------------------------------------------------------- each scheduled run
 
 async function run(dry: boolean) {
   const now = Date.now();
@@ -117,7 +121,7 @@ async function run(dry: boolean) {
     sb.from("managers").select("id, name, roster_slots(slot, team_abbr)").eq("season_id", season.id),
     sb.from("profiles").select("manager_name, user_id"),
     sb.from("team_records").select("team_abbr, wins, updated_at").eq("season_id", season.id),
-    sb.from("notification_prefs").select("user_id, rank, final, recap, tipoff, tz"),
+    sb.from("notification_prefs").select("user_id, rank, final, recap, tipoff, close, tz"),
     sb.from("notify_rank").select("manager_id, rank, notified_at"),
     sb.from("notify_log").select("kind, key").gte("sent_at", new Date(now - 14 * 864e5).toISOString()),
     sb.from("weekly_snapshots").select("week").eq("season_id", season.id).order("week", { ascending: false }).limit(1),
@@ -191,7 +195,7 @@ async function run(dry: boolean) {
         const title = both ? `${win.short} beat the ${lose.short} ${win.score}–${lose.score}`
           : mine.winner ? `${mine.short} won ${mine.score}–${opp.score}` : `${mine.short} lost ${mine.score}–${opp.score}`;
         const body = both ? "You have both teams · Final" : `${mine === g.away ? "at" : "vs"} ${opp.name} · Final`;
-        msgs.push({ user_id: m.user, kind: "final", title, body, url: `#/game/${g.id}`, tag: `final-${g.id}` });
+        msgs.push({ user_id: m.user, kind: "final", title, body, url: `#/game/${g.id}`, tag: `final-${g.id}`, logKey: `final:${g.id}` });
       }
     } else if (g.state === "pre" && startMs - now <= TIPOFF_WINDOW_MS && startMs - now > -5 * 60e3) {
       if (logged.has(`tipoff:${g.id}`)) continue;
@@ -201,7 +205,16 @@ async function run(dry: boolean) {
         if (!m.user || !prefOf(m.user).tipoff) continue;
         msgs.push({ user_id: m.user, kind: "tipoff", title: `${g.away.short} at ${g.home.short} tips off at ${timeIn(g.start, prefOf(m.user).tz)}`,
           body: g.tv.length ? `On ${g.tv.slice(0, 2).join(" / ")}` : "Tap to see the matchup", url: `#/game/${g.id}`,
-          tag: `tipoff-${g.id}`, ttl: 1200, urgency: "high" });
+          tag: `tipoff-${g.id}`, ttl: 1200, urgency: "high", logKey: `tipoff:${g.id}` });
+      }
+    } else if (isCloseFinish(g)) {
+      if (logged.has(`close:${g.id}`)) continue;
+      log("close", g.id);
+      if (baseline) continue;
+      for (const m of [...new Set([...ownersOf(g.away.abbr), ...ownersOf(g.home.abbr)])]) {
+        if (!m.user || !prefOf(m.user).close) continue;
+        const { title, body } = closeText(g, m.teams);
+        msgs.push({ user_id: m.user, kind: "close", title, body, url: `#/game/${g.id}`, tag: `close-${g.id}`, ttl: 300, urgency: "high", logKey: `close:${g.id}` });
       }
     }
   }
@@ -219,7 +232,7 @@ async function run(dry: boolean) {
         const r = rankOf(m);
         msgs.push({ user_id: m.user, kind: "recap", title: "Your weekly recap is ready",
           body: r === 1 ? `You're in 1st with ${m.total} wins. See who won the week.` : `You're ${ordinal(r)}, ${leader.total - m.total} behind ${leader.name}. See who won the week.`,
-          url: "#/recap", tag: "recap" });
+          url: "#/recap", tag: "recap", logKey: `recap:${season.id}:${week}` });
       }
     }
   }
@@ -231,24 +244,29 @@ async function run(dry: boolean) {
     if (!logged.has(`stale:${key}`)) {
       log("stale", key);
       if (!baseline) for (const c of commish ?? []) msgs.push({ user_id: c.user_id, kind: "stale", title: "Standings sync looks stuck",
-        body: `Records last updated ${Math.round((now - newest) / 3600e3)} hours ago. Check the sync-records function in Supabase.`, url: "#/", tag: "stale" });
+        body: `Records last updated ${Math.round((now - newest) / 3600e3)} hours ago. Check the sync-records function in Supabase.`, url: "#/", tag: "stale", logKey: `stale:${key}` });
     }
   }
   if (baseline) log("baseline", "v1");
 
   const preview = msgs.map(({ user_id, kind, title, body, url }) => ({ to: mgrs.find((m: any) => m.user === user_id)?.name ?? user_id, kind, title, body, url }));
   if (dry) return { dry: true, baseline, messages: preview, wouldLog: newLogs, rankUpdates: rankUpserts.length };
+  // Claim each alert by inserting its log row. If another run got there first, its row already exists,
+  // nothing comes back for it here, and this run skips that alert, so no one gets the same alert twice.
+  const claimed = new Set<string>();
   if (newLogs.length) {
-    const { error } = await sb.from("notify_log").upsert(newLogs, { onConflict: "kind,key", ignoreDuplicates: true });
+    const { data: ins, error } = await sb.from("notify_log").upsert(newLogs, { onConflict: "kind,key", ignoreDuplicates: true }).select("kind, key");
     if (error) throw new Error("Couldn't record sent alerts, so nothing was sent: " + error.message);
+    for (const r of ins ?? []) claimed.add(`${r.kind}:${r.key}`);
   }
+  const toSend = msgs.filter((m) => !m.logKey || claimed.has(m.logKey));
   if (rankUpserts.length) {
     const { error } = await sb.from("notify_rank").upsert(rankUpserts, { onConflict: "manager_id" });
     if (error) throw new Error("Couldn't save ranks, so nothing was sent: " + error.message);
   }
   const keys = await getKeys();
-  const result = await deliver(msgs, keys);
-  return { baseline, messages: preview.length, ...result };
+  const result = await deliver(toSend, keys);
+  return { baseline, messages: toSend.length, ...result };
 }
 
 // ---------------------------------------------------------------- entry

@@ -8,6 +8,7 @@ export const KINDS = [
   ["rank", "Your rank changes", "When you move up or down in the standings"],
   ["final", "Your games end", "Final score when one of your teams finishes"],
   ["tipoff", "Your games start", "A heads-up about 15 minutes before tip-off"],
+  ["close", "Close finishes", "Your team is within 5 points with under 2 minutes left"],
   ["recap", "Weekly recap", "Monday morning, when last week's recap is ready"],
 ];
 
@@ -39,7 +40,7 @@ export async function refreshPush() {
   push.status = sub && Notification.permission === "granted" ? "on" : "off";
   push.prefs = null;
   if (push.status === "on") {
-    try { push.prefs = (await rest("notification_prefs?select=rank,final,recap,tipoff,tz"))[0] || null; } catch {}
+    try { push.prefs = (await rest("notification_prefs?select=rank,final,recap,tipoff,close,tz"))[0] || null; } catch {}
   }
 }
 

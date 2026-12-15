@@ -61,10 +61,25 @@ select cron.schedule(
   $$
 );
 
--- Push notifications: every 5 minutes, two minutes after each sync (needs the notify function).
+-- Push notifications: every minute during game hours (so close finishes aren't missed), every 5 overnight.
 select cron.schedule(
-  'notify-every-5',
-  '2-59/5 * * * *',
+  'notify-game-hours',
+  '* 16-23,0-8 * * *',
+  $$
+  select net.http_post(
+    url     := 'https://xchiirczbwdkyakwyqwo.supabase.co/functions/v1/notify',
+    headers := jsonb_build_object(
+      'Content-Type', 'application/json',
+      'x-sync-secret', (select decrypted_secret from vault.decrypted_secrets where name = 'sync_secret')
+    ),
+    body    := '{}'::jsonb,
+    timeout_milliseconds := 30000
+  );
+  $$
+);
+select cron.schedule(
+  'notify-off-hours',
+  '2-59/5 9-15 * * *',
   $$
   select net.http_post(
     url     := 'https://xchiirczbwdkyakwyqwo.supabase.co/functions/v1/notify',

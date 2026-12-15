@@ -5,6 +5,7 @@ import { h } from "../core/dom.js";
 import { isDark } from "../core/theme.js";
 import { state, profileOf, lastUpdated, ownersOf } from "../core/state.js";
 import { formOf } from "../core/stats.js";
+import { showWhatsNew } from "./whatsnew.js";
 
 // ---------------------------------------------------------------- pieces
 export function Avatar(name, color, size) {
@@ -61,6 +62,7 @@ export function AboutFooter() {
   const repo = CFG.repoUrl && /^https:\/\/github\.com\//.test(CFG.repoUrl) ? CFG.repoUrl : null;
   return h("footer", { class: "about" },
     h("span", {}, `${CFG.title} v${CFG.version || "1.0"}`),
+    h("button", { class: "btn link", onclick: () => showWhatsNew() }, "What's new"),
     repo ? h("a", { href: repo, target: "_blank", rel: "noopener" },
       h("svg", { viewBox: "0 0 16 16", "aria-hidden": "true" }, h("path", { d: "M8 0C3.58 0 0 3.58 0 8a8 8 0 0 0 5.47 7.59c.4.07.55-.17.55-.38v-1.33c-2.23.48-2.7-1.07-2.7-1.07-.36-.92-.89-1.17-.89-1.17-.73-.5.06-.49.06-.49.8.06 1.23.83 1.23.83.72 1.23 1.88.87 2.34.67.07-.52.28-.87.5-1.07-1.78-.2-3.65-.89-3.65-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.28.82 2.15 0 3.07-1.87 3.75-3.66 3.95.29.25.54.73.54 1.48v2.2c0 .21.15.46.55.38A8 8 0 0 0 16 8c0-4.42-3.58-8-8-8Z" })),
       "View on GitHub") : null);

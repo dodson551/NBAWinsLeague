@@ -2,7 +2,7 @@
 
 A private web app for a fantasy league where every manager drafts five NBA teams and the standings are their combined regular-season wins. Records update on their own (every 5 minutes during game hours, hourly overnight), so the standings take care of themselves all season.
 
-**Current version:** 1.7
+**Current version:** 1.8
 
 ## Features
 
@@ -22,8 +22,9 @@ A private web app for a fantasy league where every manager drafts five NBA teams
 - **Commissioner tools** (on the Me tab, visible only to the commissioner): lock and unlock rosters, pick teams, add managers, manage invites, enter each season's Vegas lines, and start a new season.
 - **Weekly recap:** a pill at the top of Standings opens a full page with who won the week, rank changes, the best and worst drafted teams, and vs Vegas movers. Flip back to any earlier week.
 - **Race for 1st:** a chart of how many wins each manager trails the leader, day by day, on Standings and every manager page.
-- **Push notifications** (opt-in, per person): your rank changes, your teams' games starting and ending, and the Monday recap. Each kind can be switched off. The commissioner also hears about it if the standings stop updating.
+- **Push notifications** (opt-in, per person): your rank changes, your teams' games starting and ending, close finishes (within 5 points, under 2:00 left in the 4th or overtime), and the Monday recap. Each kind can be switched off. The commissioner also hears about it if the standings stop updating.
 - **Works offline:** opens instantly with the last standings and scores it saw, and shows when it's offline. The header turns amber if the standings haven't updated in 2+ hours.
+- **What's new:** after each update, a short panel lists what changed (once per person). Reopen it from the bottom of the Me tab.
 - **Installable:** add it to your iPhone or Android Home Screen and it opens full screen like an app.
 
 ## How it works
@@ -37,7 +38,7 @@ A private web app for a fantasy league where every manager drafts five NBA teams
 - **Supabase** stores the league (teams, seasons, managers, rosters, records and weekly snapshots) and handles sign-in and avatar storage. Row-level security means anyone can read the league, but only the commissioner can change rosters, and the roster lock is enforced inside the database.
 - **`sync-records`** (Edge Function) pulls every team's record from ESPN. Scheduled jobs run it every 5 minutes during game hours (8 AM–1 AM Pacific) and hourly overnight, and save a weekly rank snapshot each Monday at 2 AM Pacific; the arrows compare against that snapshot.
 - **`scores`** (Edge Function) is a small cached proxy for ESPN's scoreboard and game summaries, so phones never call ESPN directly.
-- **`notify`** (Edge Function) runs every 5 minutes and sends push notifications with Web Push (VAPID). It makes its own signing keys on first use and keeps them in the database, readable only by the server.
+- **`notify`** (Edge Function) runs every minute during game hours (every 5 minutes overnight) and sends push notifications with Web Push (VAPID). It makes its own signing keys on first use and keeps them in the database, readable only by the server.
 
 ## Repository layout
 
@@ -105,9 +106,14 @@ Edit `web/config.js` with your Supabase URL and **anon** key (Project Settings �
 - **Inviting friends:** open Me › Commissioner › *Who can sign in* and add each friend's email next to their manager. They open the site, go to the Me tab, and sign in with that email.
 - **Vegas lines:** before each season, enter every team's preseason over/under in Me › Commissioner › *Vegas lines*. Projected and vs Vegas use them.
 - **New season:** open Me › Commissioner › *Start a new season* and enter a name and the ending year (`2027-28` → `2028`). Managers, accounts and avatars carry over. Rosters start empty and unlocked; fill them in under Me › Commissioner › *Rosters*, then tap **Lock rosters**.
-- **Releasing an update:** change `version` in `web/config.js`, then commit and deploy. The version shows at the bottom of the Me tab.
+- **Releasing an update:** change `version` in `web/config.js`, add the same version with a few notes at the top of `web/js/core/releases.js` (that's what the What's new panel shows), then commit and deploy. The version shows at the bottom of the Me tab.
 
 ## Changelog
+
+**1.8**
+- **Close finishes:** a notification when one of your teams is within 5 points with under 2:00 left in the 4th or overtime (once per game, switchable on the Me tab). Notifications now check every minute during game hours.
+- **What's new** panel after each update, listing that version's changes (and any versions someone missed). Reopen it from the Me tab footer. Release notes live in `web/js/core/releases.js`.
+- Each alert is claimed in the database before it's sent, so overlapping runs can't send the same alert twice.
 
 **1.7**
 - **Weekly recap:** a pill at the top of Standings shows who won last week; tap it for the full recap, with any earlier week a tap away.

@@ -5,6 +5,7 @@ import { theme, applyTheme } from "./core/theme.js";
 import { session, setSession } from "./core/api.js";
 import { state, load, loadUser, loadCached, myProfile } from "./core/state.js";
 import { registerServiceWorker } from "./core/sw.js";
+import { maybeShowWhatsNew } from "./ui/whatsnew.js";
 import { pullToRefresh, repinFixedBars } from "./core/gestures.js";
 import { startSinceTicker } from "./ui/components.js";
 import { StandingsView } from "./views/standings.js";
@@ -116,4 +117,5 @@ repinFixedBars();
   render();
   if (fromLink && state.user) { lsSet("league.justLinked", null); toast(myProfile() ? `Welcome, ${myProfile().manager_name}!` : "Signed in."); }
   registerServiceWorker();
+  maybeShowWhatsNew();     // release notes, once per update
 })();
