@@ -1,15 +1,10 @@
 // Cloudflare deploy for the web app. There's no build step: Wrangler uploads the web/ folder as-is.
-//   main branch -> nba-wins-league          (live)    npx wrangler deploy
-//   dev branch  -> nba-wins-league-testing  (testing) npx wrangler deploy --env testing
+//   main branch:  Cloudflare runs `npx wrangler deploy` on every push (the live site).
+//   other branches: Cloudflare runs `npx wrangler preview` on every push, which serves that branch at
+//                   https://<branch>-nba-wins-league.jacobtdodson.workers.dev for testing before merging.
 {
   "$schema": "https://unpkg.com/wrangler/config-schema.json",
   "name": "nba-wins-league",
   "compatibility_date": "2026-11-01",
-  "assets": { "directory": "./web" },
-  "env": {
-    "testing": {
-      "name": "nba-wins-league-testing",
-      "assets": { "directory": "./web" }
-    }
-  }
+  "assets": { "directory": "./web" }
 }

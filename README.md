@@ -106,7 +106,7 @@ Edit `web/config.js` with your Supabase URL and **anon** key (Project Settings �
 - **Inviting friends:** open Me › Commissioner › *Who can sign in* and add each friend's email next to their manager. They open the site, go to the Me tab, and sign in with that email.
 - **Vegas lines:** before each season, enter every team's preseason over/under in Me › Commissioner › *Vegas lines*. Projected and vs Vegas use them.
 - **New season:** open Me › Commissioner › *Start a new season* and enter a name and the ending year (`2027-28` → `2028`). Managers, accounts and avatars carry over. Rosters start empty and unlocked; fill them in under Me › Commissioner › *Rosters*, then tap **Lock rosters**.
-- **Deploying:** Cloudflare deploys from Git with `wrangler.jsonc`. Pushing to `dev` updates the testing site (nba-wins-league-testing); pushing or merging to `main` updates the live site (nba-wins-league). Small fixes can go straight to `main`. Both sites use the same Supabase backend.
+- **Deploying:** Cloudflare deploys from Git using `wrangler.jsonc`. Every push to `main` updates the live site. Pushing any other branch (say `trades`) creates a preview at `https://trades-nba-wins-league.jacobtdodson.workers.dev` to test on a phone before merging. Small fixes can go straight to `main`. Previews use the same Supabase backend as the live site, so their data and notifications are real.
 - **Releasing an update:** change `version` in `web/config.js`, add the same version with a few notes at the top of `web/js/core/releases.js` (that's what the What's new panel shows), then commit and deploy. The version shows at the bottom of the Me tab.
 
 ## Changelog
