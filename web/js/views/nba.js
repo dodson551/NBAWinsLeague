@@ -61,7 +61,7 @@ export function NbaView() {
         h("span", {}, "Projected ", h("b", {}, proj ?? "–"))) : null));
   });
   pad.append(table);
-  pad.append(h("p", { class: "note legend" }, "🔥 8+ wins in the last 10   🧊 2 or fewer"),
+  pad.append(h("p", { class: "note legend" }, "🔥 8+ wins in the last 10, or a 5+ game win streak", h("br"), "🧊 2 or fewer wins in the last 10, or a 5+ game losing streak"),
     h("p", { class: "note", style: "text-align:center;margin:4px 0 0" }, "Top 6 make the playoffs. Seeds 7–10 go to the play-in."));
   return root;
 }

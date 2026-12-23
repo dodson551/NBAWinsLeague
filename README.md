@@ -2,7 +2,7 @@
 
 A private web app for a fantasy league where every manager drafts five NBA teams and the standings are their combined regular-season wins. Records update on their own (every 5 minutes during game hours, hourly overnight), so the standings take care of themselves all season.
 
-**Current version:** 1.8
+**Current version:** 1.8.1
 
 ## Features
 
@@ -110,6 +110,9 @@ Edit `web/config.js` with your Supabase URL and **anon** key (Project Settings �
 - **Releasing an update:** change `version` in `web/config.js`, add the same version with a few notes at the top of `web/js/core/releases.js` (that's what the What's new panel shows), then commit and deploy. The version shows at the bottom of the Me tab.
 
 ## Changelog
+
+**1.8.1**
+- NBA tab: the 🔥/🧊 legend now mentions win and losing streaks (a 5+ game streak also earns the icon), so a team like 4-6 on a 5-game skid no longer looks mislabeled.
 
 **1.8**
 - **Close finishes:** a notification when one of your teams is within 5 points with under 2:00 left in the 4th or overtime (once per game, switchable on the Me tab). Notifications now check every minute during game hours.
