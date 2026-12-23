@@ -56,6 +56,16 @@ export function loadCached() {
   } catch { return false; }
 }
 
+// Supabase returns at most 1000 rows per request, so read long tables page by page.
+async function restAll(path, page = 1000) {
+  const rows = [];
+  for (let offset = 0; ; offset += page) {
+    const part = await rest(`${path}&limit=${page}&offset=${offset}`);
+    rows.push(...part);
+    if (part.length < page) return rows;
+  }
+}
+
 export async function load() {
   state.loading = true;
   try {
@@ -75,7 +85,7 @@ export async function load() {
     try {
       [lines, daily] = await Promise.all([
         rest(`team_lines?season_id=${sid}&select=team_abbr,win_total`),
-        rest(`team_daily?season_id=${sid}&select=day,team_abbr,wins,games&order=day.asc`)
+        restAll(`team_daily?season_id=${sid}&select=day,team_abbr,wins,games&order=day.asc,team_abbr.asc`)
       ]);
     } catch { lines = []; daily = []; }
     const data = { season, teams, managers, records, snaps, profiles, lines, daily };
